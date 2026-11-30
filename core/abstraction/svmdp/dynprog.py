@@ -101,16 +101,16 @@ def _batch_updates(grid, slots, union_span, max_span):
     Later batches read the values that earlier batches wrote (Gauss-Seidel across batches), which speeds up
     the convergence of the unbounded-horizon DP. See _robust_backups for the parameters.
 
-    :return: Tuple (improve_batch, evaluate_batch) of jitted functions; V (their first argument) is donated
+    :return: Tuple (improve_batch, evaluate_batch) of jitted functions that donate their input value grids
     """
     improve, evaluate = _robust_backups(grid, slots, union_span, max_span)
 
-    # V is donated, so XLA writes the batch's values in place instead of copying the whole value array
-    # after every batch. Callers must not use a V after passing it in.
-    @partial(jax.jit, donate_argnums=(0,), compiler_options=_COMPILER_OPTIONS)
-    def improve_batch(V, directory, pos, lb, ub, probs):
+    # Donating the value grids lets XLA write each batch's values in place.
+    @partial(jax.jit, donate_argnums=(0, 1), compiler_options=_COMPILER_OPTIONS)
+    def improve_batch(V, upper, directory, pos, lb, ub, probs):
         values, actions = improve(lb, ub, probs, V, directory)
-        return V.at[pos].set(values), actions
+        upper_values, _ = improve(lb, ub, probs, upper, directory)
+        return V.at[pos].set(values), upper.at[pos].set(upper_values), actions
 
     @partial(jax.jit, donate_argnums=(0,), compiler_options=_COMPILER_OPTIONS)
     def evaluate_batch(V, directory, pos, lb, ub, probs):
@@ -144,6 +144,13 @@ def _read(V, pos):
     return V[pos]
 
 
+@jax.jit
+def _initial_value_and_gap(V, upper, pos_s0):
+    """Read the lower bound and gap together for the outer stopping check."""
+    lower = V[pos_s0]
+    return jnp.stack((lower, upper[pos_s0] - lower))
+
+
 def SVMDP_DP(
     args: argparse.Namespace,
     svmdp: SVMDP,
@@ -170,7 +177,7 @@ def SVMDP_DP(
     :param svmdp: Instance of SVMDP class. Its successor arrays are released when the DP returns.
     :param s0: Initial state for tracking
     :param max_iterations: Maximum number of iterations
-    :param epsilon: Convergence threshold
+    :param epsilon: Stop when the upper and lower bounds at s0 differ by less than this tolerance
     :param sweep_priority: Optional per-state priority (e.g. steps-to-goal along the RL rollouts); states are
         swept in ascending priority, with ties in random order. Without it, the order is random.
     :param BATCH_SIZE: Batch size for state updates
@@ -233,20 +240,22 @@ def SVMDP_DP(
     state_batches = [np.sort(states_to_update[i:i + BATCH_SIZE]) for i in range(0, len(states_to_update), BATCH_SIZE)]
     pos_batches = [jnp.asarray(grid.state_pos[sb]) for sb in state_batches]
     pos_update = jnp.asarray(grid.state_pos[states_to_update])
+    upper = V.at[pos_update].set(1.0)  # Goal cells stay 1, unsafe and outside cells stay 0.
     pos_s0 = int(grid.state_pos[s0])
     directory = grid.directory
 
     improve_batch, evaluate_batch = _batch_updates(grid, svmdp.slots, svmdp.union_span, svmdp.max_slice)
 
-    def improvement_sweep(V):
-        '''Policy improvement over all states (in sweep order); updates the policy, returns the new V.'''
+    def improvement_sweep(V, upper):
+        '''Back up both bounds over all actions and select the policy from the lower bound.'''
         actions = []
         for sb, pos in zip(state_batches, pos_batches):
-            V, a = improve_batch(V, directory, pos, svmdp.interval_lb[sb], svmdp.interval_ub[sb], svmdp.box_probs[sb])
+            V, upper, a = improve_batch(V, upper, directory, pos, svmdp.interval_lb[sb],
+                                        svmdp.interval_ub[sb], svmdp.box_probs[sb])
             actions.append(a)
         for sb, a in zip(state_batches, jax.device_get(actions)):
             policy[sb] = np.asarray(a, dtype=np.int32)
-        return V
+        return V, upper
 
     logger.info(f'- SVMDP defined (took {time.time() - start_time:.3f}s)')
     start_time = time.time()
@@ -261,16 +270,16 @@ def SVMDP_DP(
             pbar.set_postfix({f'v[{s0}]': f'{float(V[pos_s0]):.8f}', 'v_avg': f'{float(jnp.mean(Vs)):.8f}'})
 
             # Policy evaluation + improvement (later batches see earlier updates)
-            Vs_old = Vs
-            V = improvement_sweep(V)
+            V, upper = improvement_sweep(V, upper)
             Vs = _read(V, pos_update)
 
-            if float(V[pos_s0]) >= satprob:
-                pbar.write(f'Threshold reached: v[{s0}]={float(V[pos_s0]):.8f} >= {satprob} after {iteration + 1} iterations')
+            v_s0, gap = _initial_value_and_gap(V, upper, pos_s0).tolist()
+            if v_s0 >= satprob:
+                pbar.write(f'Threshold reached: v[{s0}]={v_s0:.8f} >= {satprob} after {iteration + 1} iterations')
                 break
 
             # Check convergence
-            if float(jnp.max(jnp.abs(Vs - Vs_old))) < epsilon:
+            if gap < epsilon:
                 pbar.write(f'Converged after {iteration + 1} iterations')
                 break
 
@@ -331,7 +340,7 @@ def SVMDP_DP(
                     V = evaluate_batch(V, directory, pos, ev_lb, ev_ub, ev_p)
                 Vs = _read(V, pos_update)
 
-                delta = float(jnp.max(jnp.abs(Vs - Vs_old)))
+                delta = float(jnp.max(jnp.abs(Vs - Vs_old), initial=0.0))
                 if (
                     delta < epsilon
                     or i >= max_eval_it
@@ -348,31 +357,28 @@ def SVMDP_DP(
             # Policy evaluation + improvement
             Vs_before_improvement = Vs
             if not sat_policy:
-                V = improvement_sweep(V)
+                V, upper = improvement_sweep(V, upper)
                 Vs = _read(V, pos_update)
 
-            if float(V[pos_s0]) >= satprob:
-                pbar.write(f'Threshold reached: v[{s0}]={float(V[pos_s0]):.8f} >= {satprob} after {iteration + 1} iterations')
+            v_s0, gap = _initial_value_and_gap(V, upper, pos_s0).tolist()
+            if v_s0 >= satprob:
+                pbar.write(f'Threshold reached: v[{s0}]={v_s0:.8f} >= {satprob} after {iteration + 1} iterations')
                 break
 
-            # Check convergence: improvement step is monotone, so max gain suffices
-            # TODO: Better validate the convergence criterion based on max gain (rather than checking if the policy is unchanged; which is less stable in case of multiple optimal policies)
-            if float(jnp.max(Vs - Vs_before_improvement)) < epsilon:
-                if partial_convergence_reached:
-                    pbar.write(f'Converged after {iteration + 1} iterations')
-                    break
-                else:
-                    pbar.write(
-                        f'Partial convergence after {iteration + 1} iterations. '
-                        'Decrease epsilon to refine values...'
-                    )
-                    partial_convergence_reached = True
+            if gap < epsilon:
+                pbar.write(f'Converged after {iteration + 1} iterations')
+                break
+
+            # A small improvement relaxes the cap on inner policy-evaluation sweeps.
+            if not partial_convergence_reached:
+                partial_convergence_reached = float(jnp.max(Vs - Vs_before_improvement, initial=0.0)) < epsilon
 
     pbar.close()
 
     # Values of the partition states, and of the absorbing state (0)
     values = np.zeros(svmdp.nr_states, dtype=args.floatprecision)
     values[:-1] = np.asarray(_read(V, jnp.asarray(grid.state_pos)))
+    logger.info('Bounds at s0=%d: lower=%.8f, upper=%.8f', s0, values[s0], float(upper[pos_s0]))
 
     # The successor arrays are not used after the DP; release them (they are also left out of checkpoints)
     svmdp.interval_lb = svmdp.interval_ub = svmdp.box_probs = None

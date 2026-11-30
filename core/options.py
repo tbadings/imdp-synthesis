@@ -42,6 +42,8 @@ def parse_arguments(argv=None):
                         help="Minimum probability for absorbing states")
     parser.add_argument('--satprob', type=float, default=1,
                         help="Lower bound on the satisfaction probability to synthesize a policy for (if <1, then the policy synthesis is terminated once the bound is met).")
+    parser.add_argument('--epsilon', type=_probability, default=1e-6,
+                        help="Initial-state gap tolerance for unbounded-horizon SVMDP synthesis (default 1e-6).")
     parser.add_argument('--horizon', type=_positive_int, default=None,
                         help="Finite horizon (number of steps) of the specification. Overrides the benchmark's "
                              "`horizon`; if neither is set, the horizon is unbounded. Safety specifications "

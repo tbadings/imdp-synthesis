@@ -158,7 +158,7 @@ if __name__ == '__main__':
                     svmdp=svmdp,
                     s0=partition.x2state(model.x0)[0],
                     max_iterations=10000,
-                    epsilon=1e-6,
+                    epsilon=args.epsilon,
                     sweep_priority=sweep_priority,
                     BATCH_SIZE=args.dp_batch_size,
                     policy_iteration=args.policy_iteration,
