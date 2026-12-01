@@ -141,7 +141,7 @@ class CartPole(CartPoleDynamics):
         self.critical = []
 
         # Start upright on the left side of the track
-        self.x0 = np.array([-1, 0.0, 0, 0.0])
+        self.x0 = Box.point([-1, 0.0, 0, 0.0])
 
         # RL configuration: networks, PPO training, reward function, and the tube
         # grown around the RL rollouts to form the abstraction.
@@ -268,7 +268,7 @@ class CartPole_hard(CartPoleDynamics):
         self.critical = self.obstacle_boxes(num_bands=32)
 
         # Start upright on the left side of the obstacle
-        self.x0 = np.array([-1, 0.0, 0, 0.0])
+        self.x0 = Box.point([-1, 0.0, 0, 0.0])
 
         # RL configuration: networks, SAC training, reward function, and the tube
         # grown around the RL rollouts to form the abstraction.

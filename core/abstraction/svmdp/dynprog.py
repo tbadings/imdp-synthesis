@@ -6,10 +6,11 @@ import jax
 import jax.numpy as jnp
 import time
 import argparse
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Union
 
 from core.abstraction.svmdp.svmdp import SVMDP
 from core.specification import initial_values
+from core.utils import initial_states_names
 
 logger = logging.getLogger(__name__)
 
@@ -175,15 +176,24 @@ def _read_lower(W, pos):
 
 @jax.jit
 def _initial_value_and_gap(W, pos_s0):
-    """Read the lower bound and gap together for the outer stopping check."""
-    lower = W[pos_s0, 0]
-    return jnp.stack((lower, W[pos_s0, 1] - lower))
+    """
+    Read the lower bound and gap together for the outer stopping check. Over several initial states, the bounds on
+    their minimum value are the minima of their lower and of their upper bounds.
+    """
+    lower = jnp.min(W[pos_s0, 0])
+    return jnp.stack((lower, jnp.min(W[pos_s0, 1]) - lower))
+
+
+@jax.jit
+def _initial_value(W, pos_s0):
+    """Lower bound on the minimum value over the initial states."""
+    return jnp.min(W[pos_s0, 0])
 
 
 def SVMDP_DP(
     args: argparse.Namespace,
     svmdp: SVMDP,
-    s0: int,
+    s0: Union[int, np.ndarray],
     max_iterations: int = 1000,
     epsilon: float = 1e-6,
     sweep_priority: Optional[np.ndarray] = None,
@@ -204,9 +214,10 @@ def SVMDP_DP(
 
     :param args: Argument namespace
     :param svmdp: Instance of SVMDP class. Its successor arrays are released when the DP returns.
-    :param s0: Initial state for tracking
+    :param s0: Initial state(s), shape [K]. The DP tracks and stops on the minimum of their values.
     :param max_iterations: Maximum number of iterations
-    :param epsilon: Stop when the upper and lower bounds at s0 differ by less than this tolerance
+    :param epsilon: Stop when the upper and lower bounds on the minimum value over s0 differ by less than this
+        tolerance
     :param sweep_priority: Optional per-state priority (e.g. steps-to-goal along the RL rollouts); states are
         swept in ascending priority, with ties in random order. Without it, the order is random.
     :param BATCH_SIZE: Batch size for state updates
@@ -273,7 +284,9 @@ def SVMDP_DP(
     # states to update; goal cells stay 1, unsafe and outside cells stay 0.
     W = jnp.stack([V, V.at[pos_update].set(1.0)], axis=-1)
     del V
-    pos_s0 = int(grid.state_pos[s0])
+    s0 = np.atleast_1d(s0)
+    s0_name, v_s0_name = initial_states_names(s0)
+    pos_s0 = jnp.asarray(grid.state_pos[s0])
     directory = grid.directory
 
     improve_batch, evaluate_batch = _batch_updates(grid, svmdp.slots, svmdp.union_span, svmdp.max_slice)
@@ -299,7 +312,7 @@ def SVMDP_DP(
         # Value iteration
         for iteration in range(max_iterations):
             pbar.update(1)
-            pbar.set_postfix({f'v[{s0}]': f'{float(W[pos_s0, 0]):.8f}', 'v_avg': f'{float(jnp.mean(Vs)):.8f}'})
+            pbar.set_postfix({v_s0_name: f'{float(_initial_value(W, pos_s0)):.8f}', 'v_avg': f'{float(jnp.mean(Vs)):.8f}'})
 
             # Policy evaluation + improvement (later batches see earlier updates)
             W = improvement_sweep(W)
@@ -307,7 +320,7 @@ def SVMDP_DP(
 
             v_s0, gap = _initial_value_and_gap(W, pos_s0).tolist()
             if v_s0 >= satprob:
-                stop_message = f'Threshold reached: v[{s0}]={v_s0:.8f} >= {satprob} after {iteration + 1} iterations'
+                stop_message = f'Threshold reached: {v_s0_name}={v_s0:.8f} >= {satprob} after {iteration + 1} iterations'
                 break
 
             # Check convergence
@@ -349,10 +362,10 @@ def SVMDP_DP(
 
             while True:
 
-                v_s0 = float(W[pos_s0, 0])
+                v_s0 = float(_initial_value(W, pos_s0))
                 postfix_dict = {
                     'eval_it': f'{i}',
-                    f'v[{s0}]': f'{v_s0:.8f}',
+                    v_s0_name: f'{v_s0:.8f}',
                     'v_avg': f'{float(jnp.mean(Vs)):.8f}',
                     'max(v-v_old)': f'{delta:.8f}',
                 }
@@ -376,7 +389,7 @@ def SVMDP_DP(
                 if (
                     delta < epsilon
                     or i >= max_eval_it
-                    or (float(W[pos_s0, 0]) >= satprob)
+                    or (float(_initial_value(W, pos_s0)) >= satprob)
                     or (
                         not partial_convergence_reached
                         and i >= min(phase1_initial_it + iteration * phase1_increment_it, phase1_max_it)
@@ -394,7 +407,7 @@ def SVMDP_DP(
 
             v_s0, gap = _initial_value_and_gap(W, pos_s0).tolist()
             if v_s0 >= satprob:
-                stop_message = f'Threshold reached: v[{s0}]={v_s0:.8f} >= {satprob} after {iteration + 1} iterations'
+                stop_message = f'Threshold reached: {v_s0_name}={v_s0:.8f} >= {satprob} after {iteration + 1} iterations'
                 break
 
             if gap < epsilon:
@@ -415,7 +428,7 @@ def SVMDP_DP(
     # Values of the partition states, and of the absorbing state (0)
     values = np.zeros(svmdp.nr_states, dtype=args.floatprecision)
     values[:-1] = np.asarray(_read_lower(W, jnp.asarray(grid.state_pos)))
-    logger.info('Bounds at s0=%d: lower=%.8f, upper=%.8f', s0, values[s0], float(W[pos_s0, 1]))
+    logger.info('Bounds at %s: lower=%.8f, upper=%.8f', s0_name, values[s0].min(), float(jnp.min(W[pos_s0, 1])))
 
     # The successor arrays are not used after the DP; release them (they are also left out of checkpoints)
     svmdp.interval_lb = svmdp.interval_ub = svmdp.box_probs = None
@@ -435,7 +448,7 @@ def SVMDP_DP(
 def SVMDP_DP_finite(
     args: argparse.Namespace,
     svmdp: SVMDP,
-    s0: int,
+    s0: Union[int, np.ndarray],
     horizon: int,
     spec: str,
     BATCH_SIZE: int = 1000,
@@ -451,7 +464,7 @@ def SVMDP_DP_finite(
 
     :param args: Argument namespace
     :param svmdp: Instance of SVMDP class. Its successor arrays are released when the DP returns.
-    :param s0: Initial state, whose value is tracked over the steps
+    :param s0: Initial state(s), shape [K], whose minimum value is tracked over the steps
     :param horizon: Number of steps N
     :param spec: 'reach_avoid' or 'safety'
     :param BATCH_SIZE: Batch size for state updates
@@ -459,7 +472,7 @@ def SVMDP_DP_finite(
         - values: V_N for every state (the absorbing state, last, is 0), shape [nr_states]
         - policy_labels: policy_labels[t, s] is the action ID chosen at time t = 0, ..., N-1 in state s, or
           -1 for states with a fixed value, shape [N, nr_states]
-        - values_s0: V_k(s0) for k = 0, ..., N, shape [N + 1]
+        - values_s0: min V_k(s0) over the initial states, for k = 0, ..., N, shape [N + 1]
     """
 
     start_time = time.time()
@@ -490,12 +503,12 @@ def SVMDP_DP_finite(
 
     state_batches = [states_to_update[i:i + BATCH_SIZE] for i in range(0, len(states_to_update), BATCH_SIZE)]
     pos_batches = [jnp.asarray(grid.state_pos[sb]) for sb in state_batches]
-    pos_s0 = int(grid.state_pos[s0])
+    pos_s0 = jnp.asarray(grid.state_pos[np.atleast_1d(s0)])
     directory = grid.directory
 
     improve_batch = _batch_updates_synchronous(grid, svmdp.slots, svmdp.union_span, svmdp.max_slice)
 
-    values_s0 = [float(V_prev[pos_s0])]
+    values_s0 = [float(jnp.min(V_prev[pos_s0]))]
     for k in tqdm(range(1, horizon + 1), desc='Step', unit='step', dynamic_ncols=True, leave=True):
         actions = []
         for sb, pos in zip(state_batches, pos_batches):
@@ -508,7 +521,7 @@ def SVMDP_DP_finite(
             policy[horizon - k, sb] = np.asarray(a, dtype=np.int32)
 
         V_prev, V_next = V_next, V_prev
-        values_s0.append(float(V_prev[pos_s0]))
+        values_s0.append(float(jnp.min(V_prev[pos_s0])))
         logger.debug('- Step %d/%d: V_%d(s0) = %.6f', k, horizon, k, values_s0[-1])
 
     # Values of the partition states, and of the absorbing state (0)

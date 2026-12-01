@@ -79,7 +79,7 @@ class Pendulum(PendulumDynamics):
         self.goal = [self.state_space.restrict(angle=(-0.1*np.pi, 0.1*np.pi), velocity=(-1, 1))]
         self.critical = []
 
-        self.x0 = np.array([0.99*np.pi, 0])
+        self.x0 = Box.point([0.99*np.pi, 0])
 
         # RL configuration: networks, PPO training, reward function, and the tube
         # grown around the RL rollouts to form the abstraction.

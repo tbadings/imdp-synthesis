@@ -6,6 +6,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from core.box import Box
+
 logger = logging.getLogger(__name__)
 
 # Why a run ended, in the order the checks are made at each step
@@ -77,34 +79,36 @@ class MonteCarloSim():
 
     def initial_states(self, x0):
         '''
-        Initial continuous state of each run: x0, or a uniform sample from the partition cell that contains x0.
+        Initial continuous state of each run: uniform in the box of initial states x0 (for a single initial state,
+        x0 itself), or with random_initial_state, uniform in the partition cells that overlap x0.
 
+        :param x0: Box of initial states
         :return:
             - x0: Initial continuous state per run, shape [iterations, n].
-            - s0: The state ID of the partition cell containing x0 (the cell's ID is also used for random initial
-              states, which are sampled inside it).
+            - s0: State ID of the partition cell of each run's initial state, shape [iterations].
         '''
 
-        # Determine the initial region on the host with partition.x2state, as for the value in x0 that is reported.
+        # The cells are determined on the host with the partition's lookup, as for the reported value in x0. A single
         # x0 often lies on a cell boundary, where the rounding of the batched lookup could pick a neighboring cell.
-        s0, _ = self.partition.x2state(x0)
+        S0, _ = self.partition.initial_states(x0)
 
         if self.random_initial_state:
-            x0 = np.random.uniform(
-                low=np.asarray(self.partition.regions['lower_bounds'][s0]),
-                high=np.asarray(self.partition.regions['upper_bounds'][s0]),
-                size=(self.iterations, self.model.n))
-        else:
-            x0 = np.tile(np.asarray(x0, dtype=float), (self.iterations, 1))
+            # The cells that overlap x0 form a box of cells
+            x0 = Box(np.min(np.asarray(self.partition.regions['lower_bounds'])[S0], axis=0),
+                     np.max(np.asarray(self.partition.regions['upper_bounds'])[S0], axis=0))
 
-        return x0, s0
+        if x0.is_point:
+            return np.tile(x0.lower, (self.iterations, 1)), np.full(self.iterations, S0[0])
+
+        x = np.random.uniform(low=x0.lower, high=x0.upper, size=(self.iterations, self.model.n))
+        return x, np.array([self.partition.x2state(xm)[0] for xm in x])
 
     def _runIterations(self, x0, s0):
         '''
         Run all Monte Carlo simulations from the initial states x0.
 
         :param x0: Initial continuous state per run, shape [iterations, n].
-        :param s0: State ID of the initial region (nr_states if x0 is outside the partition).
+        :param s0: State ID of the initial region per run, shape [iterations] (nr_states outside the partition).
         :return:
             - outcome: Why each run ended (index into OUTCOMES).
             - length: Step L at which each run ended.
@@ -126,7 +130,7 @@ class MonteCarloSim():
         )
 
         outcome, length, x, u = _simulate(self.model.step, self.horizon, tables, jnp.asarray(x0, dtype=jnp.float32),
-                                          jnp.int32(s0), jnp.asarray(self.noise, dtype=jnp.float32))
+                                          jnp.asarray(s0, dtype=jnp.int32), jnp.asarray(self.noise, dtype=jnp.float32))
 
         return np.asarray(outcome), np.asarray(length), np.asarray(x), np.asarray(u)
 
@@ -190,7 +194,7 @@ def _simulate(step, horizon, tables, x0, s0, noise):
     :param horizon: Number of simulation steps.
     :param tables: The partition, goal, critical and policy arrays (_SimTables).
     :param x0: Initial state per run, shape [M, n].
-    :param s0: State ID of the initial region (all runs start in it).
+    :param s0: State ID of the initial region per run, shape [M].
     :param noise: Noise per run and step, shape [M, horizon, n].
     :return: outcome [M], length [M], x [M, horizon + 1, n], u [M, horizon, p] (see MonteCarloSim._runIterations).
     '''

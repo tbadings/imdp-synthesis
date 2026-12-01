@@ -50,7 +50,7 @@ class IntegratorChain2D(AffineDynamics):
         self.goal = [Box([-8, -8], [8, 8])]
         self.critical = []
         self.spec, self.horizon = 'reach_avoid', 5
-        self.x0 = np.array([9.25, -5.75])
+        self.x0 = Box.point([9.25, -5.75])
 
         self.rl_config = RLConfig(max_steps=self.horizon, inflation_rate=[(-2, 2), (-2, 2)])
 
@@ -80,7 +80,7 @@ class IntegratorChain3D(AffineDynamics):
         self.goal = [Box([-8, -8, -8], [8, 8, 8])]
         self.critical = []
         self.spec, self.horizon = 'reach_avoid', 5
-        self.x0 = np.array([9.25, -5.75, -0.25])
+        self.x0 = Box.point([9.25, -5.75, -0.25])
 
         self.rl_config = RLConfig(max_steps=self.horizon, inflation_rate=[(-2, 2), (-2, 2), (-2, 2)])
 
@@ -109,4 +109,4 @@ class IntegratorChain3D_safety(AffineDynamics):
         self.goal = []
         self.critical = []
         self.spec, self.horizon = 'safety', 5
-        self.x0 = np.array([0.0, 0.0, 0.0])
+        self.x0 = Box.point([0.0, 0.0, 0.0])

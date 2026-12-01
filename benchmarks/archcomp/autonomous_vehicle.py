@@ -49,7 +49,7 @@ class _AutonomousVehicle3D(Benchmark):
         self.goal = [Box([-5.75, -0.25, -3.45], [0.25, 5.75, 3.45])]
         self.critical = [Box([-5.75, -0.75, -3.45], [0.25, -0.25, 3.45])]
         self.spec, self.horizon = 'reach_avoid', None
-        self.x0 = np.array([0.75, 2.75, 0.1])
+        self.x0 = Box.point([0.75, 2.75, 0.1])
 
         self.rl_config = RLConfig(inflation_rate=[(-2, 2), (-2, 2), (-2, 2)])
 

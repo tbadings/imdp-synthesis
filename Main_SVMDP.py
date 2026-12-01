@@ -17,9 +17,10 @@ from core.abstraction.svmdp.svmdp import SVMDP
 from core.abstraction.svmdp.dynprog import SVMDP_DP, SVMDP_DP_finite
 from core.options import parse_arguments
 from core.abstraction.partition import DensePartition, SparsePartition
+from core.box import Box
 from core.jax_config import configure_jax
 from core.specification import get_spec
-from core.utils import configure_logging, add_file_handler, policy_to_inputs, save_values_per_step
+from core.utils import configure_logging, add_file_handler, policy_to_inputs, save_values_per_step, initial_states_names
 from core.rl import find_active
 
 if __name__ == '__main__':
@@ -48,6 +49,9 @@ if __name__ == '__main__':
         with open(ckpt_path, 'rb') as f:
             ckpt = pickle.load(f)
         model = ckpt['model']
+        # Checkpoints from before x0 became a Box hold the initial state as an array
+        if not isinstance(model.x0, Box):
+            model.x0 = Box.point(model.x0)
         partition = ckpt['partition']
         svmdp = ckpt['svmdp']
         args.model = ckpt['args'].model
@@ -99,9 +103,10 @@ if __name__ == '__main__':
             # as partition.regions['actions'].
             del active_states, active_actions
 
-        s_init, s_init_exists = partition.x2state(model.x0)
-        if not s_init_exists:
-            raise ValueError(f"Initial state x0={model.x0} is not in the partition.")
+        # Initial states: the partition cells that overlap x0 (for a single initial state, its cell)
+        S0, S0_exist = partition.initial_states(model.x0)
+        if not S0_exist:
+            raise ValueError(f"Initial state(s) x0={model.x0} not (all) in the partition.")
 
         # Compute forward reachable sets: the merged successor intervals per dimension and the
         # probabilities of the successor boxes they compose.
@@ -133,7 +138,10 @@ if __name__ == '__main__':
         del actions
 
         out_dict['time_abstraction'] = time.time() - t
-        logger.info('Initial state x0=%s → state index %d\n', model.x0, s_init)
+        if len(S0) == 1:
+            logger.info('Initial state x0=%s → state index %d\n', model.x0.lower, S0[0])
+        else:
+            logger.info('Initial states x0=%s → %d state indices\n', model.x0, len(S0))
         logger.info('<<< Generating SVMDP abstraction took %.3f sec. >>>\n', out_dict['time_abstraction'])
 
         out_dict['abstraction_states'] = len(svmdp.states)
@@ -156,7 +164,7 @@ if __name__ == '__main__':
                 V, policy = SVMDP_DP(
                     args=args,
                     svmdp=svmdp,
-                    s0=partition.x2state(model.x0)[0],
+                    s0=svmdp.s_init,
                     max_iterations=10000,
                     epsilon=args.epsilon,
                     sweep_priority=sweep_priority,
@@ -169,7 +177,7 @@ if __name__ == '__main__':
                 V, policy, values_s0 = SVMDP_DP_finite(
                     args=args,
                     svmdp=svmdp,
-                    s0=partition.x2state(model.x0)[0],
+                    s0=svmdp.s_init,
                     horizon=horizon,
                     spec=spec,
                     BATCH_SIZE=args.dp_batch_size,
@@ -178,10 +186,11 @@ if __name__ == '__main__':
         out_dict['time_synthesis'] = time.time() - t
         logger.info('<<< SVMDP policy synthesis done (took %.3f sec.) >>>\n', out_dict['time_synthesis'])
 
-    s0 = partition.x2state(model.x0)[0]
-    out_dict['optimal_value'] = float(V[s0])
+    # The bound for the initial states is the minimum of their values
+    S0 = np.atleast_1d(svmdp.s_init)
+    out_dict['optimal_value'] = float(V[S0].min())
     # The format of this line is parsed by the table scripts in experiment_logs*/
-    logger.info('Value in initial state s0=%d: %.6f\n', s0, V[s0])
+    logger.info('Value in initial state %s: %.6f\n', initial_states_names(S0)[0], V[S0].min())
 
     # %% Extract policy inputs (one row per time step for a finite horizon)
 

@@ -207,7 +207,7 @@ class Quadcopter2D(QuadcopterDynamics):
             region(x_pos=(-4.0, 4.0), y_pos=(10.0, 14.0)),      # Upper lane obstacle
         ]
 
-        self.x0 = np.array([-15.0, 0.01, -15.0, 0.01])
+        self.x0 = Box.point([-15.0, 0.01, -15.0, 0.01])
 
         # RL configuration: networks, PPO training, reward function, and the tube
         # grown around the RL rollouts to form the abstraction.
@@ -221,6 +221,23 @@ class Quadcopter2D(QuadcopterDynamics):
             proximity_penalty=0.5,
             per_step_cost=0.05,
         )
+
+
+class Quadcopter2D_x0set(Quadcopter2D):
+    '''
+    Quadcopter2D with a set of initial states (experiment Q4, formerly Drone4D_x0set): a box centered in the cell of
+    [-15, 0, -15, 0] that spans 2k+1 cells in both positions, with k = --x0_set_size, and 5 cells in both velocities.
+    '''
+
+    def __init__(self, args):
+        Quadcopter2D.__init__(self, args)
+
+        cell_width = self.state_space.width / np.asarray(self.state_grid)
+        center = np.array([-15.0, 0.0, -15.0, 0.0]) + 0.5 * cell_width
+        halfwidth = (0.5 + np.array([args.x0_set_size, 2, args.x0_set_size, 2])) * cell_width
+        lower, upper = center - halfwidth, center + halfwidth
+        self.x0 = self.state_space.restrict(x_pos=(lower[0], upper[0]), x_vel=(lower[1], upper[1]),
+                                            y_pos=(lower[2], upper[2]), y_vel=(lower[3], upper[3]))
 
 
 class Quadcopter2D_battery(QuadcopterDynamics_battery):
@@ -249,7 +266,7 @@ class Quadcopter2D_battery(QuadcopterDynamics_battery):
         ]
         self.charging_station = [region(x_pos=(-9, -6), y_pos=(-5, 5))]
 
-        self.x0 = np.array([0.01, 0.01, -9, 0.01, 50])
+        self.x0 = Box.point([0.01, 0.01, -9, 0.01, 50])
 
         # RL configuration: networks, PPO training, reward function, and the tube
         # grown around the RL rollouts to form the abstraction.
@@ -311,7 +328,7 @@ class Quadcopter3D(QuadcopterDynamics):
         self.goal = [region(x_pos=(11, 15), y_pos=(1, 5), z_pos=(-7, -3))]
         self.critical = [region(**obstacle) for obstacle in QUADCOPTER3D_OBSTACLES]
 
-        self.x0 = np.array([-14.5, 0.01, 6, 0.01, 2, 0.01])
+        self.x0 = Box.point([-14.5, 0.01, 6, 0.01, 2, 0.01])
 
         # RL configuration: networks, PPO training, reward function, and the tube
         # grown around the RL rollouts to form the abstraction.
@@ -350,7 +367,7 @@ class Quadcopter3D_small(QuadcopterDynamics):
             region(x_pos=(3, 7), y_pos=(-7, -3)),
         ]
 
-        self.x0 = np.array([-5.5, 0.01, -5.5, 0.01, 0.01, 0.01])
+        self.x0 = Box.point([-5.5, 0.01, -5.5, 0.01, 0.01, 0.01])
 
         # RL configuration: networks, PPO training, reward function, and the tube
         # grown around the RL rollouts to form the abstraction.
@@ -394,7 +411,7 @@ class Quadcopter3D_battery(QuadcopterDynamics_battery):
         # Charging pad in the minimal (x, y, z) corner of the state space
         self.charging_station = [region(x_pos=(-15, -7), y_pos=(-9, -4), z_pos=(-7, 0))]
 
-        self.x0 = np.array([-14.5, 0.01, 6, 0.01, 2, 0.01, 50])
+        self.x0 = Box.point([-14.5, 0.01, 6, 0.01, 2, 0.01, 50])
 
         # RL configuration: networks, PPO training, reward function, and the tube
         # grown around the RL rollouts to form the abstraction.
@@ -452,8 +469,8 @@ class Quadcopter2D_2agent(QuadcopterDynamics_2agent):
 
         cell_width = self.state_space.width / self.state_grid
 
-        self.x0 = np.array([-1.5 - cell_width[0]/2, 0, 2.25 - cell_width[2]/2, -0.01, 
-                            1.5 + cell_width[4]/2, 0, -2.25 + cell_width[6]/2, 0.01])
+        self.x0 = Box.point([-1.5 - cell_width[0]/2, 0, 2.25 - cell_width[2]/2, -0.01,
+                             1.5 + cell_width[4]/2, 0, -2.25 + cell_width[6]/2, 0.01])
 
         # RL configuration: networks, PPO training, reward function, and the tube
         # grown around the RL rollouts to form the abstraction.

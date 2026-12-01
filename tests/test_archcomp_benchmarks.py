@@ -34,10 +34,10 @@ def test_specification_and_initial_state(benchmark):
     else:
         assert int(np.sum(partition.goal['bools'])) > 0, f'{name}: no goal cell'
 
-    s0, exists = partition.x2state(model.x0)
+    S0, exists = partition.initial_states(model.x0)
     assert exists, f'{name}: x0 outside the partition'
-    assert not bool(partition.critical['bools'][s0]), f'{name}: x0 in a critical cell'
-    assert not bool(partition.goal['bools'][s0]), f'{name}: x0 already in the goal'
+    assert not np.any(np.asarray(partition.critical['bools'])[S0]), f'{name}: x0 in a critical cell'
+    assert not np.any(np.asarray(partition.goal['bools'])[S0]), f'{name}: x0 already in the goal'
 
 
 def test_step_set_contains_successors(benchmark):

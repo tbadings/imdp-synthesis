@@ -17,9 +17,10 @@ from core.abstraction.partition import DensePartition, SparsePartition
 from core.abstraction.imdp.imdp import IMDP
 from core.abstraction.imdp.rvi_jax import RVI_JAX, RVI_JAX_finite
 from core.abstraction.imdp.rvi_storm import RVI_STORM
+from core.box import Box
 from core.jax_config import configure_jax
 from core.specification import get_spec, check_solver_support
-from core.utils import configure_logging, add_file_handler, policy_to_inputs, save_values_per_step
+from core.utils import configure_logging, add_file_handler, policy_to_inputs, save_values_per_step, initial_states_names
 from core.rl import find_active
 
 if __name__ == '__main__':
@@ -47,6 +48,9 @@ if __name__ == '__main__':
         with open(ckpt_path, 'rb') as f:
             ckpt = pickle.load(f)
         model = ckpt['model']
+        # Checkpoints from before x0 became a Box hold the initial state as an array
+        if not isinstance(model.x0, Box):
+            model.x0 = Box.point(model.x0)
         partition = ckpt['partition']
         imdp = ckpt['imdp']
         args.model = ckpt['args'].model
@@ -90,13 +94,15 @@ if __name__ == '__main__':
             partition = SparsePartition(model=model, active_states=active_states, active_actions=active_actions)
             del active_states, active_actions
 
-        s_init_debug, s_init_exists = partition.x2state(model.x0)
+        # Initial states: the partition cells that overlap x0 (for a single initial state, its cell)
+        S0, S0_exist = partition.initial_states(model.x0)
+        s_init_debug = S0[0]
 
         # Create actions based on forward reachable sets
         actions = RectangularForward(args=args, partition=partition, model=model)
         
-        if not s_init_exists:
-            raise ValueError(f"Initial state x0={model.x0} is not an active cell in the partition.")
+        if not S0_exist:
+            raise ValueError(f"Initial state(s) x0={model.x0} not (all) active cells in the partition.")
         
         # print(f"\n=== Forward reachable sets for initial state s0={s_init_debug} (x0={model.x0}) ===")
         # for a_idx in range(len(actions.id_to_input)):
@@ -107,14 +113,18 @@ if __name__ == '__main__':
         #     print(f"  action {a_idx:3d}: u={np.array(u)}  FRS=[{np.array(lb)}, {np.array(ub)}]  grid_idx_lb={np.array(idx_lb)}")
         # print("=== End forward reachable sets ===\n")
 
-        logger.info('Initial state x0=%s maps to state index %d (exists in partition: %s)',
-                    model.x0, s_init_debug, s_init_exists)
+        if len(S0) == 1:
+            logger.info('Initial state x0=%s maps to state index %d (exists in partition: %s)',
+                        model.x0.lower, s_init_debug, S0_exist)
+        else:
+            logger.info('Initial states x0=%s map to %d state indices (all exist in partition: %s)',
+                        model.x0, len(S0), S0_exist)
         P_full, S_id, A_id, P_absorbing = compute_probability_intervals(args=args,
                                                         model=model,
                                                         partition=partition,
                                                         actions=actions,
                                                         vectorized=True,
-                                                        debug_state=s_init_debug if s_init_exists else None)
+                                                        debug_state=s_init_debug if S0_exist else None)
 
         # --- Transition probability intervals for initial state (debug) ---
         # s0 = s_init_debug
@@ -194,7 +204,7 @@ if __name__ == '__main__':
                 V, policy, values_s0 = RVI_JAX_finite(
                     args=args,
                     imdp=imdp,
-                    s0=partition.x2state(model.x0)[0],
+                    s0=imdp.s_init,
                     horizon=horizon,
                     spec=spec,
                 )
@@ -205,7 +215,7 @@ if __name__ == '__main__':
                 V, policy = RVI_JAX(
                     args=args,
                     imdp=imdp,
-                    s0=partition.x2state(model.x0)[0],
+                    s0=imdp.s_init,
                     max_iterations=10000,
                     epsilon=1e-6,
                     RND_SWEEPS=True,
@@ -226,8 +236,9 @@ if __name__ == '__main__':
     if not args.load_checkpoint:
         policy_inputs = policy_to_inputs(partition, policy, getattr(args, "floatprecision", np.float32))
 
-    s0 = partition.x2state(model.x0)[0]
-    logger.info('=== IMDP value in initial state s0=%s: %s ===', s0, V[s0])
+    # The bound for the initial states is the minimum of their values
+    S0 = np.atleast_1d(imdp.s_init)
+    logger.info('=== IMDP value in initial state %s: %s ===', initial_states_names(S0)[0], V[S0].min())
 
     # %% Simulations and plot
 

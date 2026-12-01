@@ -12,7 +12,7 @@ class IMDP:
 
         :param partition:
         :param states:
-        :param x0:
+        :param x0: Box of initial states (see benchmarks.base.Benchmark)
         :param goal_regions:
         :param critical_regions:
         :param P_full:
@@ -30,8 +30,9 @@ class IMDP:
         self.A_id = A_id
         self.P_absorbing = P_absorbing
 
-        # Define initial state
-        self.s_init = partition.x2state(x0)[0]
+        # Initial states: the IDs of the partition cells that overlap x0, shape [K] (K = 1 for a single initial
+        # state). The reported bound is the minimum of their values.
+        self.s_init = partition.initial_states(x0)[0]
 
         # Define absorbing state
         self.absorbing_state = np.max(self.states) + 1

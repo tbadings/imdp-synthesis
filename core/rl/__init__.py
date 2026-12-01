@@ -4,7 +4,7 @@ from pathlib import Path
 import time
 import numpy as np
 
-from core.abstraction.partition import IndexedActions, input_grid_points
+from core.abstraction.partition import IndexedActions, box2grid_idxs, grid_bounds, input_grid_points
 
 from .base import BaseRL
 from .config import RLConfig, resolve_rl_config
@@ -58,6 +58,18 @@ def find_active(model, args, return_sweep_priority=False):
         return_visited_array=True,
     )
     logger.info("Goal reached in %d/%d evaluation episodes.", goal_reached, cfg.eval_episodes)
+
+    # The rollouts start around x0 but need not visit every cell of the initial states x0, so add the ones they
+    # missed (the cells the partition takes as initial states). For a single initial state, the rollouts almost
+    # always visit its cell already.
+    dims = tuple(int(n) for n in model.state_grid)
+    x0_cells = box2grid_idxs(model.x0, *grid_bounds(model))
+    missing = ~np.isin(np.ravel_multi_index(x0_cells.T, dims), np.ravel_multi_index(newly_visited.T, dims))
+    if np.any(missing):
+        # Keep the visited cells sorted, as the rollouts return them
+        newly_visited = np.unique(np.concatenate([newly_visited, x0_cells[missing].astype(newly_visited.dtype)]), axis=0)
+        logger.info("Added %d of the %d cells of the initial states x0 that the rollouts did not visit.",
+                    int(np.sum(missing)), len(x0_cells))
 
     # Tube construction (active states)
     t = time.time()

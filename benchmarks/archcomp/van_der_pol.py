@@ -42,7 +42,7 @@ class _VanDerPol(Benchmark):
         self.goal = [Box(*target)]
         self.critical = []
         self.spec, self.horizon = 'reach_avoid', None
-        self.x0 = np.array([2.05, 0.05])
+        self.x0 = Box.point([2.05, 0.05])
 
         self.rl_config = RLConfig(inflation_rate=[(-3, 3), (-3, 3)])
 

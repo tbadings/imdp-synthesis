@@ -45,7 +45,7 @@ class _BuildingAutomation4D(AffineDynamics):
         self.goal = []
         self.critical = []
         self.spec, self.horizon = 'safety', 6
-        self.x0 = np.array([20.0, 20.0, 33.0, 33.0])
+        self.x0 = Box.point([20.0, 20.0, 33.0, 33.0])
         # No rl_config: safety specifications run with --dense
 
 

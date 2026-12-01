@@ -34,7 +34,9 @@ class Benchmark:
         state_grid: number of partition cells per state dimension
         input_space: Box of the control inputs; input_grid: number of discrete inputs per input dimension
         goal, critical: lists of Boxes in the state space (usually built with state_space.restrict)
-        x0: initial state
+        x0: Box of initial states in the state space: Box.point(x) for a single initial state x, or a box (usually
+            built with state_space.restrict, naming every dimension to narrow) for a set of initial states. The
+            reported bound is the minimum over the partition cells that overlap x0.
         plot_dimensions: the two state dimensions to plot
     and optionally spec and horizon (see core/specification.py), rl_config (core.rl.config.RLConfig), and
     plot_simulation() for plots of the simulated traces of its own (such as an animation). create_model() calls
@@ -149,9 +151,11 @@ class Benchmark:
                 if not isinstance(box, Box) or box.dim != self.n:
                     raise ValueError(f'{name}: {attr} must be a list of Boxes of dimension {self.n}, got {box!r}.')
 
-        x0 = np.asarray(self.x0, dtype=float)
-        if x0.shape != (self.n,) or not self.state_space.contains(x0):
-            raise ValueError(f'{name}: x0 = {x0} must be a point in the state space {self.state_space}.')
+        if not isinstance(self.x0, Box) or self.x0.dim != self.n:
+            raise ValueError(f'{name}: x0 must be a Box of dimension {self.n} (Box.point(x) for a single initial '
+                             f'state), got {self.x0!r}.')
+        if not (self.state_space.contains(self.x0.lower) and self.state_space.contains(self.x0.upper)):
+            raise ValueError(f'{name}: x0 = {self.x0} must lie in the state space {self.state_space}.')
         if len(self.noise['mean']) != self.n:
             raise ValueError(f"{name}: the noise has {len(self.noise['mean'])} dimensions, the state {self.n}.")
         if not all(0 <= d < self.n for d in self.plot_dimensions):

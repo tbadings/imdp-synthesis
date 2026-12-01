@@ -55,7 +55,7 @@ class Anaesthesia_safety(AffineDynamics):
         self.goal = []
         self.critical = []
         self.spec, self.horizon = 'safety', 10
-        self.x0 = np.array([5.0, 9.0, 9.0])
+        self.x0 = Box.point([5.0, 9.0, 9.0])
 
 
 class Anaesthesia_reach(AffineDynamics):
@@ -81,7 +81,7 @@ class Anaesthesia_reach(AffineDynamics):
         self.goal = [Box([4, 8, 8], [6, 10, 10])]
         self.critical = []
         self.spec, self.horizon = 'reach_avoid', 10
-        self.x0 = np.array([2.125, 9.5, 9.5])
+        self.x0 = Box.point([2.125, 9.5, 9.5])
 
         self.rl_config = RLConfig(max_steps=self.horizon, inflation_rate=[(-2, 2), (-1, 1), (-1, 1)])
 
@@ -106,4 +106,4 @@ class Anaesthesia_verification(AffineDynamics):
         self.goal = []
         self.critical = []
         self.spec, self.horizon = 'safety', 10
-        self.x0 = np.array([5.0, 9.0, 9.0])
+        self.x0 = Box.point([5.0, 9.0, 9.0])

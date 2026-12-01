@@ -15,6 +15,7 @@ CRITICAL_COLOR = 'crimson'
 UNACTIVE_COLOR = 'darkred'
 START_COLOR = 'black'
 END_COLOR = 'black'
+X0_COLOR = 'royalblue'
 GOAL_HATCH = '//////'
 CRITICAL_HATCH = 'xxxxxx'
 
@@ -49,6 +50,18 @@ def plot_boxes(ax, args, model, plot_dimensions=[0, 1], labels=False, latex=Fals
                     xytext=(0, -0.5 * fs), textcoords='offset points',
                     fontsize=0.3 * fs, ha='center', va='top',
                     color=col('darkgoldenrod'), zorder=11)
+
+def plot_initial_states(ax, model, plot_dimensions):
+    '''
+    Draw the box of initial states x0 if it has a width in the plotted dimensions (a single initial state is not drawn).
+
+    :return: The patch, or None
+    '''
+    d = list(plot_dimensions)
+    if not np.any(model.x0.width[d] > 0):
+        return None
+    return ax.add_patch(Rectangle(model.x0.lower[d], *model.x0.width[d], facecolor=mcolors.to_rgba(col(X0_COLOR), 0.3),
+                                  edgecolor=col(X0_COLOR), lw=1.5, zorder=3, label='Initial states'))
 
 def plot_grid(ax, state_min, state_max, size=[1, 1]):
     # Background grid lines

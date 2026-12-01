@@ -142,7 +142,7 @@ class Dubins3D(DubinsDynamics3D):
             region(x=(-1, 1), y=(-5, 5)),
         ]
 
-        self.x0 = np.array([-7.5, -7.5, 0])
+        self.x0 = Box.point([-7.5, -7.5, 0])
 
         # RL configuration: networks, PPO training, reward function, and the tube
         # grown around the RL rollouts to form the abstraction.
@@ -180,7 +180,7 @@ class Dubins4D(DubinsDynamics4D):
             region(x=(-5, -1), y=(4, 5), angle=(-2 * np.pi, 2 * np.pi)),
         ]
 
-        self.x0 = np.array([-3, 2, np.pi/2, 0.0])
+        self.x0 = Box.point([-3, 2, np.pi/2, 0.0])
 
         # RL configuration: networks, PPO training, reward function, and the tube
         # grown around the RL rollouts to form the abstraction.
@@ -193,3 +193,20 @@ class Dubins4D(DubinsDynamics4D):
             RL_actions_per_state=9,
             inflation_rate=[(-5, 5), (-5, 5), (-5, 5), (-5, 5)],
         )
+
+
+class Dubins4D_x0set(Dubins4D):
+    '''
+    Dubins4D with a set of initial states (experiment Q4): a box centered in the cell of [-3, 2, pi/2, 0] that spans
+    2k+1 cells in x and y, with k = --x0_set_size, and 5 cells in the angle and the velocity.
+    '''
+
+    def __init__(self, args):
+        Dubins4D.__init__(self, args)
+
+        cell_width = self.state_space.width / np.asarray(self.state_grid)
+        center = np.array([-3, 2, np.pi/2, 0.0]) + 0.5 * cell_width
+        halfwidth = (0.5 + np.array([args.x0_set_size, args.x0_set_size, 2, 2])) * cell_width
+        lower, upper = center - halfwidth, center + halfwidth
+        self.x0 = self.state_space.restrict(x=(lower[0], upper[0]), y=(lower[1], upper[1]),
+                                            angle=(lower[2], upper[2]), velocity=(lower[3], upper[3]))

@@ -12,6 +12,8 @@ class Box:
         state_space = Box([-20, -2, -20, -2], [20, 2, 20, 2], names=['x_pos', 'x_vel', 'y_pos', 'y_vel'])
         goal = state_space.restrict(x_pos=(12, 18), y_pos=(12, 18))   # velocities keep the state-space bounds
 
+    A box can also hold a single point, see point(); the initial states x0 of a benchmark are a box of either kind.
+
     The bounds are read-only float arrays.
     '''
 
@@ -34,6 +36,21 @@ class Box:
         lower.flags.writeable = False
         upper.flags.writeable = False
         self.lower, self.upper, self.names = lower, upper, names
+
+    @staticmethod
+    def point(x, names=None):
+        '''
+        Box holding the single point x (lower = upper = x), such as the initial state of a benchmark.
+
+        :param x: The point
+        :param names: Name per dimension (optional)
+        '''
+        return Box(x, x, names)
+
+    @property
+    def is_point(self):
+        '''Whether the box holds a single point (zero width in every dimension).'''
+        return bool(np.all(self.lower == self.upper))
 
     @property
     def dim(self):

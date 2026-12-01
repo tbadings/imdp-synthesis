@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection, PatchCollection
 import numpy as np
 from core.plotting.utils import (
-    col, style_axes, save_fig, set_plot_ticks,
+    col, style_axes, save_fig, set_plot_ticks, plot_initial_states,
     GOAL_COLOR, CRITICAL_COLOR, GOAL_HATCH, CRITICAL_HATCH, START_COLOR, END_COLOR
 )
 from core.plotting.traces import _format_state_label_math
@@ -113,6 +113,11 @@ def plot_rl_trajectories(args, base_model, eval_env, trajectories, dims, output_
         ax.add_patch(mpatches.Rectangle(s.lower[[d0, d1]], *s.width[[d0, d1]], facecolor=col('limegreen'), alpha=0.4, lw=1))
         ax.text(*s.center[[d0, d1]], '⚡', fontsize=40, ha='center', va='center', color=col('darkgreen'))
         legend_handles.append(mpatches.Patch(facecolor=col('limegreen'), alpha=0.4, label='Charging'))
+
+    # Initial states (if a set), in which the rollouts start
+    x0_patch = plot_initial_states(ax, base_model, dims)
+    if x0_patch is not None:
+        legend_handles.append(x0_patch)
 
     # RL trajectories
     for trace in (trajectories or [])[:max_trajectories]:

@@ -79,7 +79,7 @@ class DoubleIntegrator(AffineDynamics):
         self.goal = [self.state_space.restrict(position=(-4, 4), velocity=(-2, 2))]
         self.critical = []
 
-        self.x0 = np.array([0, -8])
+        self.x0 = Box.point([0, -8])
 
         # RL configuration: networks, PPO training, reward function, and the tube
         # grown around the RL rollouts to form the abstraction.
@@ -116,7 +116,7 @@ class Test1D(AffineDynamics):
         self.goal = [self.state_space.restrict(position=(-1, 1))]
         self.critical = []
 
-        self.x0 = np.array([-2.5])
+        self.x0 = Box.point([-2.5])
 
         # RL configuration: networks, PPO training, reward function, and the tube
         # grown around the RL rollouts to form the abstraction.

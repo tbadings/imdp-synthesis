@@ -208,6 +208,58 @@ def _compute_critical_regions(critical_regions, lower_bounds, upper_bounds, regi
     return critical
 
 
+def grid_bounds(model):
+    '''
+    The grid of the partition over the state space: (lower bound, upper bound, number of cells), per dimension.
+
+    The bounds are in float32 (as the abstraction computes in float32). x2state and box2grid_idxs compute with these
+    arrays, so code that has no partition (such as the RL front-end) finds the same cells as the partition.
+    '''
+    number_per_dim = jnp.array(model.state_grid).astype(int)
+    boundary = jnp.array(np.stack([model.state_space.lower, model.state_space.upper])).astype(float)
+    return boundary[0], boundary[1], number_per_dim
+
+
+def grid_coordinates(x, boundary_lb, boundary_ub, number_per_dim):
+    '''Position of the point(s) x in the grid, in cells (the cell index is its floor).'''
+    return (x - boundary_lb) / (boundary_ub - boundary_lb) * number_per_dim
+
+
+def cell_range(t_lower, t_upper, has_width):
+    '''
+    First and last index, per dimension, of the cells that overlap [t_lower, t_upper] (in grid coordinates).
+
+    In a dimension without width, this is the cell that contains t_lower (for a point on a grid line, the cell above
+    it). In the other dimensions, a bound within 1e-4 cells of a grid line is moved onto it, so float round-off does
+    not add a cell: an interval with bounds on grid lines overlaps exactly the cells between them.
+
+    :return: (first, last), integer arrays with first <= last
+    '''
+    t_lower, t_upper = np.asarray(t_lower), np.asarray(t_upper)
+
+    def snap(t):
+        return np.where(has_width & np.isclose(t, np.round(t), rtol=0, atol=1e-4), np.round(t), t)
+
+    first = np.floor(snap(t_lower)).astype(int)
+    last = np.where(has_width, np.maximum(first, np.ceil(snap(t_upper)).astype(int) - 1), first)
+    return first, last
+
+
+def box2grid_idxs(box, boundary_lb, boundary_ub, number_per_dim):
+    '''
+    Unit-cube grid indices of the cells that overlap the box, shape [K, n]. For a point (Box.point), this is the cell
+    that contains it, as found by _HyperrectangularPartition.x2state.
+
+    :param box: Box in the state space
+    :param boundary_lb, boundary_ub, number_per_dim: The grid, see grid_bounds
+    '''
+    first, last = cell_range(grid_coordinates(box.lower, boundary_lb, boundary_ub, number_per_dim),
+                             grid_coordinates(box.upper, boundary_lb, boundary_ub, number_per_dim),
+                             box.upper > box.lower)
+    axes = [np.arange(f, l + 1) for f, l in zip(first, last)]
+    return np.stack(np.meshgrid(*axes, indexing='ij'), axis=-1).reshape(-1, box.dim)
+
+
 class _HyperrectangularPartition(object):
     """
     Base class for a partitioning of a state space into hyperrectangular regions (cells).
@@ -227,10 +279,8 @@ class _HyperrectangularPartition(object):
         self.dimension = model.n
 
         # Grid over the state space, in float32 (as the abstraction computes in float32)
-        self.number_per_dim = jnp.array(model.state_grid).astype(int)
-        partition_boundary = jnp.array(np.stack([model.state_space.lower, model.state_space.upper])).astype(float)
-        self.boundary_lb = partition_boundary[0]
-        self.boundary_ub = partition_boundary[1]
+        self.boundary_lb, self.boundary_ub, self.number_per_dim = grid_bounds(model)
+        partition_boundary = jnp.stack([self.boundary_lb, self.boundary_ub])
 
         # From the partition boundary, determine where the first grid centers are placed
         self.cell_width = (partition_boundary[1] - partition_boundary[0]) / self.number_per_dim
@@ -332,7 +382,7 @@ class _HyperrectangularPartition(object):
             return self.size, False
 
         # Normalize points to unit-cube grid indices
-        x_norm = np.array(((x - self.boundary_lb) / (self.boundary_ub - self.boundary_lb) * self.number_per_dim) // 1, dtype=int)
+        x_norm = np.array(grid_coordinates(x, self.boundary_lb, self.boundary_ub, self.number_per_dim) // 1, dtype=int)
         return self.grid_idx2state(x_norm)
 
     def grid_idx2state(self, grid_idx):
@@ -341,6 +391,19 @@ class _HyperrectangularPartition(object):
         if state == -1:
             return self.size, False
         return int(state), True
+
+    def initial_states(self, x0):
+        '''
+        State IDs of the initial states: the cells that overlap the box x0 (for a point, the cell that contains it, as
+        x2state finds it).
+
+        :param x0: Box of initial states
+        :return: (state IDs, shape [K]; whether all K cells are in the partition). A cell absent from the partition
+            has the missing-state sentinel as its ID.
+        '''
+        grid_idxs = box2grid_idxs(x0, self.boundary_lb, self.boundary_ub, self.number_per_dim)
+        states, exists = zip(*map(self.grid_idx2state, grid_idxs))
+        return np.array(states), all(exists)
 
 
 class DensePartition(_HyperrectangularPartition):

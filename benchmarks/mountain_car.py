@@ -88,7 +88,7 @@ class MountainCar(MountainCarDynamics):
         self.goal = [self.state_space.restrict(position=(0.45, 0.6), velocity=(0, 0.07))]
         self.critical = []
 
-        self.x0 = np.array([-0.6, 0])
+        self.x0 = Box.point([-0.6, 0])
 
         # RL configuration: networks, PPO training, reward function, and the tube
         # grown around the RL rollouts to form the abstraction.

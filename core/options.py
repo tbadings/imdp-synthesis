@@ -55,6 +55,9 @@ def parse_arguments(argv=None):
                         help="Benchmark model to run")
     parser.add_argument('--model_version', type=int, default=0,
                         help="Version of the model to use (optinal; 0 by default)")
+    parser.add_argument('--x0_set_size', type=_nonnegative_int, default=0,
+                        help="Size k of the set of initial states of the *_x0set benchmarks: a box of 2k+1 cells "
+                             "around x0 in the dimensions that the benchmark scales (default 0).")
     parser.add_argument('--damping', type=float, default=0.0,
                         help="Damping factor for models with velocity damping")
     parser.add_argument('--noise_distr', type=str, default='gaussian', choices=['gaussian', 'normal', 'triangular'], # 'normal' is alias for 'gaussian'
@@ -142,8 +145,8 @@ def parse_arguments(argv=None):
     rl.add_argument("--eval_episodes", type=_positive_int, default=None,
                     help="Number of evaluation rollouts used to measure the policy and seed the tube.")
     rl.add_argument("--reset_margin", type=float, default=None,
-                    help="Evaluation rollouts start uniformly in the cell of x0, widened by this fraction of a cell on "
-                         "each side (default 0.1).")
+                    help="Evaluation rollouts start uniformly in the cells of the initial states x0, widened by this "
+                         "fraction of a cell on each side (default 0.1).")
     rl.add_argument("--x0_start_fraction", type=_probability, default=None,
                     help="Fraction of training episodes that start in the evaluation start region around x0; the "
                          "others start uniformly in the state space (default 0).")

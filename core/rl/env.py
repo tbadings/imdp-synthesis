@@ -3,6 +3,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from core.abstraction.partition import cell_range
 from core.box import Box
 
 from .config import RLConfig
@@ -51,12 +52,16 @@ class BenchmarkEnv:
         self.distance_span = np.where(span > 0, span, 1.0).astype(np.float32)
         self.distance_weights = np.broadcast_to(np.asarray(cfg.distance_cost, dtype=np.float32), (self.obs_dim,))
 
-        # Reset region around initial state x0
-        x0_cell = np.floor((model.x0 - self.obs_low) / self.bin_widths)
-        cell_lb = self.obs_low + x0_cell * self.bin_widths
+        # Reset region: the cells that overlap the initial states x0 (for a single initial state, its cell), widened
+        # by reset_margin of a cell on each side. For a single x0 on a grid line, this lookup can pick the cell below
+        # the one the partition picks (on Dubins3D/4D it does, in the angle); both cells contain x0.
+        first, last = cell_range((model.x0.lower - self.obs_low) / self.bin_widths,
+                                 (model.x0.upper - self.obs_low) / self.bin_widths, model.x0.upper > model.x0.lower)
+        cell_lb = self.obs_low + first * self.bin_widths
+        cell_ub = self.obs_low + last * self.bin_widths + self.bin_widths
         eps = cfg.reset_margin * self.bin_widths
         self.reset_low = np.clip(cell_lb - eps, self.obs_low, self.obs_high)
-        self.reset_high = np.clip(cell_lb + self.bin_widths + eps, self.obs_low, self.obs_high)
+        self.reset_high = np.clip(cell_ub + eps, self.obs_low, self.obs_high)
 
         # JAX arrays for JIT execution
         self.obs_low_jnp = jnp.asarray(self.obs_low)

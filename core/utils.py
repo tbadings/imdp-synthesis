@@ -155,3 +155,15 @@ def jit_compile_count(jitted_function) -> int | None:
         return int(cache_size_fn())
     except Exception:
         return None
+
+
+def initial_states_names(s0) -> tuple[str, str]:
+    """
+    Names of the initial state(s) s0 (state IDs) in log messages, as (state, value): ('s0=<ID>', 'v[<ID>]') for a
+    single state, and ('min(S0)', 'min v[S0]') for several, whose minimum value is reported. The state name has no
+    spaces, so scripts that parse "Value in initial state <name>: <value>" from the logs keep working.
+    """
+    s0 = np.atleast_1d(s0)
+    if len(s0) == 1:
+        return f's0={int(s0[0])}', f'v[{int(s0[0])}]'
+    return 'min(S0)', 'min v[S0]'

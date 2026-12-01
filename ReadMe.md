@@ -72,7 +72,7 @@ Both entrypoints share the same pipeline and command-line options (see `core/opt
    - *`--dense`:* partition the full state space into a grid with every discrete action enabled (`DensePartition`). RL is skipped.
 3. **Forward reachability.** For every cell and action, compute the forward reachable set under each cell of the noise partition.
 4. **Abstraction.** Build the IMDP or the SVMDP (see below).
-5. **Synthesis.** Run robust value iteration or robust policy iteration (the default). With `--satprob p < 1`, synthesis stops as soon as the value in the initial state reaches `p`. For a finite horizon, run backward induction instead (see [Specifications](#specifications)).
+5. **Synthesis.** Run robust value iteration or robust policy iteration (the default). With `--satprob p < 1`, synthesis stops as soon as the value in the initial state reaches `p`; for a set of initial states, this is the minimum value over the partition cells that overlap it. For a finite horizon, run backward induction instead (see [Specifications](#specifications)).
 6. **Validation.** Simulate 1000 closed-loop Monte Carlo traces of the continuous system and report the empirical satisfaction probability.
 7. **Output.** Save logs and plots, plus a checkpoint if `--save_checkpoint` is set.
 
@@ -162,6 +162,8 @@ python Main_IMDP.py --model DoubleIntegrator --dense --horizon 10         # the 
 | `Quadcopter3D_small` | 6 | 3 | Reduced Quadcopter3D configuration for faster debugging. |
 | `Quadcopter3D_battery` | 7 | 3 | Quadcopter3D with a battery state. |
 | `Quadcopter2D_2agent` | 8 | 4 | Two independent Quadcopter2D agents. |
+| `Dubins4D_x0set` | 4 | 2 | Dubins4D from a set of initial states: 2k+1 cells in x and y (k = `--x0_set_size`), 5 in the angle and the velocity (experiment Q4). |
+| `Quadcopter2D_x0set` | 4 | 2 | Quadcopter2D from a set of initial states: 2k+1 cells in both positions (k = `--x0_set_size`), 5 in both velocities (experiment Q4). |
 
 ## Defining a benchmark
 
@@ -181,13 +183,14 @@ class Quadcopter2D(QuadcopterDynamics):
         region = self.state_space.restrict    # copy of the state space, narrowed in the named dimensions
         self.goal = [region(x_pos=(12, 18), y_pos=(12, 18))]
         self.critical = [region(x_pos=(-20, 8), y_pos=(-7, -4)), region(x_pos=(-8, 20), y_pos=(4, 7))]
-        self.x0 = np.array([-15.0, 0.01, -15.0, 0.01])
+        self.x0 = Box.point([-15.0, 0.01, -15.0, 0.01])
 ```
 
 - **State space.** Leaving it counts as a failure; under a safety specification, it is the safe set.
+- **Initial states.** `x0` is a box: `Box.point(x)` for a single initial state, or a set of initial states such as `region(x_pos=(-16, -14), x_vel=(-1, 1), y_pos=(-16, -14), y_vel=(-1, 1))`. Name every dimension to narrow: `restrict` keeps the state-space bounds in the others. The partition takes as initial states the cells that overlap `x0` (for a single initial state, the cell that contains it), and the reported bound is the minimum of their values. The Monte Carlo runs start uniformly in `x0`, and the RL rollouts uniformly in its cells, widened by `--reset_margin` (default 0.1) of a cell on each side.
 - **Goal and critical sets.** The partition takes as goal the cells fully contained in a goal box, and as critical the cells that overlap a critical box.
 - **Optional attributes.** `spec` and `horizon` (see [Specifications](#specifications)), `wrapped` (the names of state dimensions that wrap around, such as angles), and `rl_config` (an instance of `core.rl.config.RLConfig`; the RL options on the command line override it). A benchmark can also override `plot_simulation` to add plots of the simulated traces, such as an animation.
-- **Registration and checks.** Add the class to `BENCHMARKS` in `benchmarks/__init__.py`. `create_model` checks the finished benchmark: the dimensions of its boxes and grids, and that `x0` lies in the state space.
+- **Registration and checks.** Add the class to `BENCHMARKS` in `benchmarks/__init__.py`. `create_model` checks the finished benchmark: the dimensions of its boxes and grids, and that `x0` is a box in the state space.
 
 # Command-line options
 
@@ -199,6 +202,7 @@ Unless marked otherwise, options apply to both entrypoints. Run `python Main_SVM
 - `--noise_distr {gaussian,normal,triangular}`: noise model. `normal` is an alias of `gaussian`.
 - `--damping`: velocity damping for the quadcopter benchmarks.
 - `--model_version`: model variant (only used by some benchmarks).
+- `--x0_set_size k`: size of the set of initial states of the `*_x0set` benchmarks (default `0`).
 - `--dense`: use a dense partition and skip RL.
 - `--fix_num_states`, `--fix_num_actions`, `--fix_num_choices`: rescale the benchmark's state or action grid to approximately fit a budget. These require `--dense`.
 - `--shrink_frs`: shrink forward reachable sets slightly inward for numerical stability.
@@ -207,7 +211,7 @@ Unless marked otherwise, options apply to both entrypoints. Run `python Main_SVM
 
 - `--horizon N`: finite horizon of the specification; overrides the benchmark's `horizon` (see [Specifications](#specifications)).
 - `--policy_iteration` / `--no-policy_iteration`: robust policy iteration (default) or robust value iteration.
-- `--satprob`: stop synthesis once the value in the initial state reaches this bound (default `1`, i.e. run to convergence).
+- `--satprob`: stop synthesis once the value in the initial state (the minimum over a set of initial states) reaches this bound (default `1`, i.e. run to convergence).
 - `--solver {jax,storm}`: *IMDP only.*
 - `--sweep_order {trajectory,random}`: *SVMDP only.*
 

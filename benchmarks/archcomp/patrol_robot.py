@@ -36,7 +36,7 @@ class _PatrolRobot(Benchmark):
         self.input_space, self.input_grid = Box([-1.0, -1.0], [1.0, 1.0]), list(num_actions)
         self.state_space = Box([-10, -10], [10, 10], names=self.state_variables)
         self.state_grid = number_per_dim
-        self.x0 = np.array([-7.25, -7.25])
+        self.x0 = Box.point([-7.25, -7.25])
 
     def step(self, state, action, noise):
         move = self.step_size * action[0] * jnp.array([jnp.cos(action[1]), jnp.sin(action[1])])

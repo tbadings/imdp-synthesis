@@ -38,7 +38,7 @@ class SmallModel(AffineDynamics):
         self.input_space, self.input_grid = Box([-1.0], [1.0]), [3]
         self.goal = [Box([2.0, -2.0], [4.0, 2.0])] if spec == REACH_AVOID else []
         self.critical = [Box([-1.0, -2.0], [0.0, -0.5])]
-        self.x0 = np.array([-2.5, 0.0])
+        self.x0 = Box.point([-2.5, 0.0])
         self.spec = spec
         self.horizon = horizon
 
@@ -82,7 +82,7 @@ def check_monte_carlo(model, partition, values, policy, fixed, horizon, spec, n=
     assert 0 < bound < 1
     x = (np.asarray(partition.regions['lower_bounds'][s]) + np.asarray(partition.regions['upper_bounds'][s])) / 2
     np.random.seed(0)
-    sim = MonteCarloSim(model, partition, policy, policy_to_inputs(partition, policy), x,
+    sim = MonteCarloSim(model, partition, policy, policy_to_inputs(partition, policy), Box.point(x),
                         iterations=n, sim_horizon=horizon, verbose=False, spec=spec)
     assert sim.results['satprob'] >= bound - 3 * np.sqrt(bound * (1 - bound) / n) - 0.01
 
@@ -146,7 +146,7 @@ def svmdp_case(request):
 
 def test_svmdp_finite_matches_reference(svmdp_case):
     spec, args, model, partition, svmdp, arrays = svmdp_case
-    s0 = partition.x2state(model.x0)[0]
+    s0 = partition.x2state(model.x0.lower)[0]
     V0, fixed = initial_values(svmdp.goal_regions, svmdp.critical_regions, spec)
 
     V_ref = [V0]
@@ -166,7 +166,7 @@ def test_svmdp_finite_monotone_and_converges(svmdp_case):
     from core.abstraction.svmdp.dynprog import SVMDP_DP
 
     spec, args, model, partition, svmdp, arrays = svmdp_case
-    s0 = partition.x2state(model.x0)[0]
+    s0 = partition.x2state(model.x0.lower)[0]
     V_by_horizon = {N: run_svmdp_finite(args, svmdp, arrays, s0, N, spec)[0] for N in (1, 3, 10, 400)}
 
     if spec == REACH_AVOID:
@@ -183,7 +183,7 @@ def test_svmdp_finite_monotone_and_converges(svmdp_case):
 
 def test_svmdp_monte_carlo_respects_bound(svmdp_case):
     spec, args, model, partition, svmdp, arrays = svmdp_case
-    s0 = partition.x2state(model.x0)[0]
+    s0 = partition.x2state(model.x0.lower)[0]
     horizon = 15 if spec == REACH_AVOID else 5
     values, policy, _ = run_svmdp_finite(args, svmdp, arrays, s0, horizon, spec)
     _, fixed = initial_values(svmdp.goal_regions, svmdp.critical_regions, spec)
@@ -241,7 +241,7 @@ def test_imdp_finite_matches_reference(imdp_case):
     from core.abstraction.imdp.rvi_jax import RVI_JAX_finite
 
     spec, args, model, partition, imdp = imdp_case
-    s0 = partition.x2state(model.x0)[0]
+    s0 = partition.x2state(model.x0.lower)[0]
     V0, fixed = initial_values(imdp.goal_regions, imdp.critical_regions, spec)
 
     V_ref = [np.append(V0, 0.0)]
@@ -259,7 +259,7 @@ def test_imdp_finite_monotone_and_converges(imdp_case):
     from core.abstraction.imdp.rvi_jax import RVI_JAX, RVI_JAX_finite
 
     spec, args, model, partition, imdp = imdp_case
-    s0 = partition.x2state(model.x0)[0]
+    s0 = partition.x2state(model.x0.lower)[0]
     V = {N: RVI_JAX_finite(args=args, imdp=imdp, s0=s0, horizon=N, spec=spec)[0] for N in (1, 3, 10, 400)}
     stacked = np.stack([V[N] for N in (1, 3, 10, 400)])
     if spec == REACH_AVOID:
@@ -274,7 +274,7 @@ def test_imdp_monte_carlo_respects_bound(imdp_case):
     from core.abstraction.imdp.rvi_jax import RVI_JAX_finite
 
     spec, args, model, partition, imdp = imdp_case
-    s0 = partition.x2state(model.x0)[0]
+    s0 = partition.x2state(model.x0.lower)[0]
     horizon = 15 if spec == REACH_AVOID else 5
     values, policy, _ = RVI_JAX_finite(args=args, imdp=imdp, s0=s0, horizon=horizon, spec=spec)
     _, fixed = initial_values(imdp.goal_regions, imdp.critical_regions, spec)

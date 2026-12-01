@@ -8,7 +8,7 @@ from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from scipy.interpolate import CubicSpline
 
 from core.plotting.utils import (
-    col, style_axes, save_fig, set_plot_ticks, set_plot_lims, plot_boxes, plot_grid, plot_missing_cells,
+    col, style_axes, save_fig, set_plot_ticks, set_plot_lims, plot_boxes, plot_grid, plot_missing_cells, plot_initial_states,
     GOAL_COLOR, CRITICAL_COLOR, CRITICAL_HATCH, UNACTIVE_COLOR, START_COLOR, END_COLOR
 )
 
@@ -156,8 +156,9 @@ def plot_traces(args, stamp, idx_show, partition, model, traces, line=True, num_
     if args.plot_grid:
         plot_grid(ax, np.array(partition.boundary_lb)[[i1, i2]], np.array(partition.boundary_ub)[[i1, i2]])
 
-    # Target & unsafe boxes
+    # Target & unsafe boxes, and the initial states (if a set)
     plot_boxes(ax, args,model, plot_dimensions=[i1, i2])
+    plot_initial_states(ax, model, [i1, i2])
 
     # Inactive missing cells
     idxs = np.asarray(partition.region_idx_inv, dtype=int)

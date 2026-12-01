@@ -6,12 +6,12 @@ import jax
 import jax.numpy as jnp
 import time
 import argparse
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Union
 from jaxtyping import Array, UInt8, Bool, Float32, PyTree
 
 from core.abstraction.imdp.imdp import IMDP
 from core.specification import initial_values
-from core.utils import jit_compile_count
+from core.utils import jit_compile_count, initial_states_names
 
 logger = logging.getLogger(__name__)
 
@@ -151,7 +151,7 @@ def _padded_arrays(args: argparse.Namespace, imdp: IMDP):
 def RVI_JAX(
     args: argparse.Namespace, 
     imdp: IMDP, 
-    s0: Optional[int] = None, 
+    s0: Optional[Union[int, np.ndarray]] = None, 
     max_iterations: int = 1000, 
     epsilon: float = 1e-6, 
     RND_SWEEPS: bool = False, 
@@ -166,7 +166,7 @@ def RVI_JAX(
 
     :param args: Argument namespace
     :param imdp: Instance of IMDP class
-    :param s0: Initial state for tracking
+    :param s0: Initial state(s), shape [K], for tracking; the threshold --satprob applies to the minimum of their values
     :param max_iterations: Maximum number of iterations
     :param epsilon: Convergence threshold
     :param RND_SWEEPS: Whether to use random state sweeps
@@ -178,6 +178,11 @@ def RVI_JAX(
     """
 
     start_time = time.time()
+
+    # Initial state(s) and the minimum of their values, which is tracked
+    if s0 is not None:
+        s0 = np.atleast_1d(s0)
+        _, v_s0_name = initial_states_names(s0)
 
     phase1_initial_it = 10
     phase1_increment_it = 10
@@ -235,7 +240,7 @@ def RVI_JAX(
             pbar.update(1)
             postfix_dict = {}
             if s0 is not None:
-                postfix_dict[f'v[{s0}]'] = f'{V[s0]:.6f}'
+                postfix_dict[v_s0_name] = f'{V[s0].min():.6f}'
                 postfix_dict[f'v_avg'] = f'{np.mean(V[states_to_update]):.6f}'
             pbar.set_postfix(postfix_dict)
             
@@ -254,8 +259,8 @@ def RVI_JAX(
                 V[state_batch] = np.asarray(V_batch, dtype=args.floatprecision)
                 policy[state_batch] = np.asarray(policy_batch, dtype=np.int32)
 
-            if s0 is not None and satprob is not None and float(V[s0]) >= satprob:
-                stop_message = f'Threshold reached: v[{s0}]={float(V[s0]):.6f} >= {satprob} after {iteration + 1} iterations'
+            if s0 is not None and satprob is not None and float(V[s0].min()) >= satprob:
+                stop_message = f'Threshold reached: {v_s0_name}={float(V[s0].min()):.6f} >= {satprob} after {iteration + 1} iterations'
                 break
             
             # Check convergence
@@ -280,12 +285,12 @@ def RVI_JAX(
                 postfix_dict = {}
                 if s0 is not None:
                     postfix_dict[f'eval_it'] = i
-                    postfix_dict[f'v[{s0}]'] = f'{V[s0]:.6f}'
+                    postfix_dict[v_s0_name] = f'{V[s0].min():.6f}'
                     postfix_dict[f'v_avg'] = f'{np.mean(V[states_to_update]):.6f}'
                     postfix_dict[f'max(v-v_old)'] = f'{delta:.6f}'
 
                     # Check if policy is above the preset threshold quality
-                    if float(V[s0]) >= satprob:
+                    if float(V[s0].min()) >= satprob:
                         sat_policy = True
                     else:
                         sat_policy = False
@@ -317,7 +322,7 @@ def RVI_JAX(
                 if (
                     delta < epsilon
                     or i >= max_eval_it
-                    or (float(V[s0]) >= satprob)
+                    or (float(V[s0].min()) >= satprob)
                     or (
                         not partial_convergence_reached
                         and i >= min(phase1_initial_it + iteration * phase1_increment_it, phase1_max_it)
@@ -347,8 +352,8 @@ def RVI_JAX(
                     policy[state_batch] = np.asarray(policy_batch, dtype=np.int32)
                     # print(f'- Policy improvement batch took: {time.time() - t:.6f} sec')
 
-            if s0 is not None and satprob is not None and float(V[s0]) >= satprob:
-                stop_message = f'Threshold reached: v[{s0}]={float(V[s0]):.6f} >= {satprob} after {iteration + 1} iterations'
+            if s0 is not None and satprob is not None and float(V[s0].min()) >= satprob:
+                stop_message = f'Threshold reached: {v_s0_name}={float(V[s0].min()):.6f} >= {satprob} after {iteration + 1} iterations'
                 break
 
             # Check convergence: improvement step is monotone, so max gain suffices
@@ -383,7 +388,7 @@ def RVI_JAX(
 def RVI_JAX_finite(
     args: argparse.Namespace,
     imdp: IMDP,
-    s0: int,
+    s0: Union[int, np.ndarray],
     horizon: int,
     spec: str,
     BATCH_SIZE: int = 10000,
@@ -399,7 +404,7 @@ def RVI_JAX_finite(
 
     :param args: Argument namespace
     :param imdp: Instance of IMDP class
-    :param s0: Initial state, whose value is tracked over the steps
+    :param s0: Initial state(s), shape [K], whose minimum value is tracked over the steps
     :param horizon: Number of steps N
     :param spec: 'reach_avoid' or 'safety'
     :param BATCH_SIZE: Batch size for state updates
@@ -407,7 +412,7 @@ def RVI_JAX_finite(
         - values: V_N for every state (the absorbing state, last, is 0), shape [nr_states]
         - policy_labels: policy_labels[t, s] is the action ID chosen at time t = 0, ..., N-1 in state s, or
           -1 for states that are not updated, shape [N, nr_states]
-        - values_s0: V_k(s0) for k = 0, ..., N, shape [N + 1]
+        - values_s0: min V_k(s0) over the initial states, for k = 0, ..., N, shape [N + 1]
     """
 
     start_time = time.time()
@@ -436,7 +441,8 @@ def RVI_JAX_finite(
 
     logger.info(f'- IMDP defined (took {time.time() - start_time:.3f}s); start robust dynamic programming...')
 
-    values_s0 = [float(V_prev[s0])]
+    s0 = np.atleast_1d(s0)
+    values_s0 = [float(V_prev[s0].min())]
     for k in tqdm(range(1, horizon + 1), desc='Step', unit='step', dynamic_ncols=True, leave=True):
         V_next = V_prev.copy()
         V_next[states_without_actions] = 0.0
@@ -456,7 +462,7 @@ def RVI_JAX_finite(
             policy[horizon - k, state_batch] = np.asarray(policy_batch, dtype=np.int32)
 
         V_prev = V_next
-        values_s0.append(float(V_prev[s0]))
+        values_s0.append(float(V_prev[s0].min()))
         logger.debug('- Step %d/%d: V_%d(s0) = %.6f', k, horizon, k, values_s0[-1])
 
     # Map the action indices (per state) to the global action IDs
