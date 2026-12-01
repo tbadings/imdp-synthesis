@@ -288,6 +288,7 @@ The `ICLR_*.py` launchers run batches of `Main_SVMDP.py` with fixed arguments:
 - `ICLR_Q1.py`: main benchmark runs. Edit `RUN_BENCHMARKS`, `ALGOS`, `SEEDS`, and `RUN_DENSE` at the top of the file to choose what to run.
 - `ICLR_Q1-fixed-buget.py`: dense baselines under fixed choice budgets (`--dense --fix_num_choices ...`).
 - `ICLR_Q2_a.py`, `ICLR_Q2_b.py`: sweeps over `--inflation_rate` and `--RL_actions_per_state` for Dubins3D and Quadcopter2D.
+- `ICLR_Q4.py`: sets of initial states of growing size (`--x0_set_size`) on `Quadcopter2D_x0set` and `Dubins4D_x0set`, with the dense baseline and PPO and SAC over 5 seeds, logged to `experiment_logs_Q4/` (not in git). `python ICLR_Q4.py --plot [LOG_DIR]` only writes the TikZ/pgfplots figures from the logs to `figures_Q4/`; runs of the old name `Drone4D_x0set` are read as `Quadcopter2D_x0set`.
 - `ICLR_figures.py`: runs that produce the paper figures.
 
 `experiment_logs/experiment_fixed_budget/` contains the summaries from the fixed-budget experiment and `create_table.py`, which turns them into a LaTeX table.

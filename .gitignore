@@ -25,9 +25,10 @@ output/*
 # Avoid ancillary folder to be pushed
 _ancillary/*
 
-# Avoid large experiment logs beind pushed
-experiment_logs-2026-11-08/*
-experiment_logs-2026-11-23/*
+# Experiment Q4 (ICLR_Q4.py): its logs and the figures generated from them
+experiment_logs_Q4/
+experiment_logs_Q4_temp/
+figures_Q4/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
