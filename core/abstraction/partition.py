@@ -24,6 +24,38 @@ def input_grid_points(model):
     return [np.linspace(lower[i], upper[i], num=model.input_grid[i]) for i in range(model.p)]
 
 
+class IndexedActions:
+    '''
+    Discrete actions per state of a sparse partition, stored as indices into the grid of discrete inputs.
+
+    Reading it, e.g. actions[a:b] or actions[states, ids], gives the inputs themselves (table[indices[key]]), as an
+    array of shape [num_states, num_actions, input_dim] would, at a fraction of the memory.
+
+    :param indices: Index of every action in the table, shape [num_states, num_actions] (unsigned int)
+    :param table: The discrete inputs, shape [num_inputs, input_dim]
+    '''
+
+    ndim = 3
+
+    def __init__(self, indices, table):
+        self.indices = indices
+        self.table = np.asarray(table)
+
+    @property
+    def shape(self):
+        return (*self.indices.shape, self.table.shape[1])
+
+    @property
+    def dtype(self):
+        return self.table.dtype
+
+    def __len__(self):
+        return len(self.indices)
+
+    def __getitem__(self, key):
+        return self.table[self.indices[key]]
+
+
 @jax.jit
 def meshgrid_jax(points, size):
     '''

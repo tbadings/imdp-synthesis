@@ -28,6 +28,9 @@ class RLConfig:
     eval_episodes: int = 25000
     # Evaluation rollouts start uniformly in the cell of x0, widened by this fraction of a cell on each side
     reset_margin: float = 0.1
+    # Fraction of *training* episodes that start in that same region around x0 (the others start uniformly in the
+    # state space)
+    x0_start_fraction: float = 0.0
 
     # Common & PPO Hyperparameters
     total_timesteps: int = 200000

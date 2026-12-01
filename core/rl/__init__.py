@@ -4,7 +4,7 @@ from pathlib import Path
 import time
 import numpy as np
 
-from core.abstraction.partition import input_grid_points
+from core.abstraction.partition import IndexedActions, input_grid_points
 
 from .base import BaseRL
 from .config import RLConfig, resolve_rl_config
@@ -26,8 +26,8 @@ def find_active(model, args, return_sweep_priority=False):
     """Find active states and discrete actions using reinforcement learning exploration.
 
     Returns (active_states, active_actions, agent): the grid cells of the active states, shape
-    [num_states, state_dim], and their discrete actions, shape [num_states, RL_actions_per_state,
-    input_dim] (float32), where row i holds the actions of active_states[i].
+    [num_states, state_dim], and their discrete actions, an IndexedActions of shape [num_states,
+    RL_actions_per_state, input_dim] (float32), where row i holds the actions of active_states[i].
 
     With return_sweep_priority, also return each active state's DP sweep priority (see
     rollout_sweep_priority), which is None unless --sweep_order is 'trajectory'.
@@ -77,10 +77,11 @@ def find_active(model, args, return_sweep_priority=False):
                 algo_name=cfg.rl_algo,
             )
 
-    # Discretized active policy actions (row i belongs to active_states[i])
+    # Discretized active policy actions (row i belongs to active_states[i]), stored as indices into discrete_actions
     t = time.time()
-    active_actions = agent.get_policy_actions(
-        active_states, discrete_actions, num=cfg.RL_actions_per_state
+    active_actions = IndexedActions(
+        agent.get_policy_action_indices(active_states, discrete_actions, num=cfg.RL_actions_per_state),
+        discrete_actions,
     )
     print('(Time to extract active actions: %.2f seconds)' % (time.time() - t))
 

@@ -435,28 +435,31 @@ class Quadcopter2D_2agent(QuadcopterDynamics_2agent):
         # Goal: the quadcopters swap sides
         region = self.state_space.restrict
         self.goal = [
-            region(quadcopter_1_x_pos=(-2.5, -1.25), quadcopter_1_y_pos=(-1, 1),
+            region(quadcopter_1_x_pos=(-2.5, -1.25), quadcopter_1_y_pos=(-1, 0.25),
                    quadcopter_2_x_pos=(1.25, 2.5), quadcopter_2_y_pos=(-1, 1)),
             region(quadcopter_1_x_pos=(1.25, 2.5), quadcopter_1_y_pos=(-1, 1),
-                   quadcopter_2_x_pos=(-2.5, -1.25), quadcopter_2_y_pos=(-1, 1)),
+                   quadcopter_2_x_pos=(-2.5, -1.25), quadcopter_2_y_pos=(-1, 0.25)),
         ]
 
         # Obstacles in the (x, y) position plane; both quadcopters must avoid them
         self.obstacles = [
             Box([-0.5, -0.5], [0.5, 0.5]),
-            Box([-2.5, 1], [-0.5, 1.5]),
+            Box([-2.5, 0.75], [-0.75, 1.5]),
         ]
 
         # Critical: either quadcopter in an obstacle, or both quadcopters in the same position cell (a collision)
         self.critical = self.obstacle_boxes(self.obstacles) + self.collision_boxes()
 
-        self.x0 = np.array([-1.5, 0, 2.25, -0.01, 1.5, 0, -2.25, 0.01])
+        cell_width = self.state_space.width / self.state_grid
+
+        self.x0 = np.array([-1.5 - cell_width[0]/2, 0, 2.25 - cell_width[2]/2, -0.01, 
+                            1.5 + cell_width[4]/2, 0, -2.25 + cell_width[6]/2, 0.01])
 
         # RL configuration: networks, PPO training, reward function, and the tube
         # grown around the RL rollouts to form the abstraction.
         self.rl_config = RLConfig(
             rl_algo="ppo",
-            total_timesteps=5000000,
+            total_timesteps=10000000,
             RL_actions_per_state=3**4,
             inflation_rate=[(-3, 3), (-1, 1), (-3, 3), (-1, 1), (-3, 3), (-1, 1), (-3, 3), (-1, 1)],
                         # [(-4, 4), (-2, 2), (-4, 4), (-2, 2), (-4, 4), (-2, 2), (-4, 4), (-2, 2)],
@@ -466,15 +469,16 @@ class Quadcopter2D_2agent(QuadcopterDynamics_2agent):
             out_of_bounds_penalty=-50.0,
             distance_cost=[0.0, 0.0, 0.0, 0.0,
                         0.0, 0.0, 0.0, 0.0],
-            per_step_cost=0.01,
+            per_step_cost=0.05,
             proximity_penalty=0.1,
             # Many rollouts, all starting inside the cell of x0 (no margin): in 8D, a 10% margin per side puts
             # three quarters of the starts outside that cell. 300 rollouts give V(s0) ~ 0.999 for SAC seeds 0-4,
             # whereas 100 rollouts with the margin gave 0.53 (seed 0).
             eval_episodes=300,
             reset_margin=0.0,
-            pi_arch=[256, 256],
-            vf_arch=[256, 256],
+            pi_arch=[128, 128],
+            vf_arch=[128, 128],
+            x0_start_fraction=0.1,
         )
 
     def obstacle_boxes(self, obstacles):

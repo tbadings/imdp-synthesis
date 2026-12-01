@@ -144,6 +144,9 @@ def parse_arguments(argv=None):
     rl.add_argument("--reset_margin", type=float, default=None,
                     help="Evaluation rollouts start uniformly in the cell of x0, widened by this fraction of a cell on "
                          "each side (default 0.1).")
+    rl.add_argument("--x0_start_fraction", type=_probability, default=None,
+                    help="Fraction of training episodes that start in the evaluation start region around x0; the "
+                         "others start uniformly in the state space (default 0).")
     rl.add_argument("--max_steps", type=_positive_int, default=None,
                     help="Truncation for *training* episodes. Shorter episodes reset more often, "
                          "which spreads the training data over the whole state space.")

@@ -43,29 +43,32 @@ class PatternStore:
                                probs.reshape(B * A, -1).view(np.uint8)], axis=1)
         rows = np.ascontiguousarray(rows).view(np.dtype((np.void, rows.shape[1]))).ravel()
         unique, first, inverse = np.unique(rows, return_index=True, return_inverse=True)
-        flat_lb, flat_ub, flat_p = rel_lb.reshape(B * A, -1), rel_ub.reshape(B * A, -1), probs.reshape(B * A, -1)
         global_ids = np.empty(len(unique), dtype=np.uint32)
-        for i, (key, row) in enumerate(zip(unique.tolist(), first)):
+        new_rows = []
+        for i, key in enumerate(unique.tolist()):
             pattern = self._lookup.get(key)
             if pattern is None:
-                pattern = self._lookup[key] = len(self._rel_lb)
-                self._rel_lb.append(flat_lb[row])
-                self._rel_ub.append(flat_ub[row])
-                self._probs.append(flat_p[row])
+                pattern = self._lookup[key] = len(self._lookup)
+                new_rows.append(first[i])
             global_ids[i] = pattern
+        if new_rows:
+            # Fancy indexing copies the new rows, so the batch's (multi-MB) arrays are not kept alive
+            self._rel_lb.append(rel_lb.reshape(B * A, -1)[new_rows])
+            self._rel_ub.append(rel_ub.reshape(B * A, -1)[new_rows])
+            self._probs.append(probs.reshape(B * A, -1)[new_rows])
         self.ids[start:end] = global_ids[inverse.reshape(-1)].reshape(B, A)
 
     def finalize(self):
         '''Turn the collected patterns into arrays; returns the views (interval_lb, interval_ub, box_probs).'''
-        self.rel_lb = np.stack(self._rel_lb).astype(np.int32)
-        self.rel_ub = np.stack(self._rel_ub).astype(np.int32)
-        self.probs = np.stack(self._probs)
+        self.rel_lb = np.concatenate(self._rel_lb).astype(np.int32)
+        self.rel_ub = np.concatenate(self._rel_ub).astype(np.int32)
+        self.probs = np.concatenate(self._probs)
         self._lookup, self._rel_lb, self._rel_ub, self._probs = None, None, None, None
         return _Bounds(self, self.rel_lb), _Bounds(self, self.rel_ub), _Probs(self)
 
     @property
     def num_patterns(self):
-        return len(self.rel_lb) if self.rel_lb is not None else len(self._rel_lb)
+        return len(self.rel_lb) if self.rel_lb is not None else len(self._lookup)
 
     @property
     def nbytes(self):

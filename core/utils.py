@@ -69,12 +69,13 @@ def policy_to_inputs(partition, policy, dtype=np.float32):
         where no action is chosen
     '''
     policy = np.asarray(policy)
-    actions = np.asarray(partition.regions['actions'])
+    # A sparse partition's actions are read for the chosen action of every state only (they may be IndexedActions)
+    actions = partition.regions['actions']
     num_states = policy.shape[-1] - 1
 
     # A dense partition stores (1, num_actions, input_dim); broadcast to all states.
     if actions.shape[0] == 1:
-        actions = np.broadcast_to(actions, (num_states, *actions.shape[1:]))
+        actions = np.broadcast_to(np.asarray(actions), (num_states, *actions.shape[1:]))
 
     state_policy = policy[..., :num_states]
     inputs = np.full(state_policy.shape + (actions.shape[2],), fill_value=np.nan, dtype=dtype)

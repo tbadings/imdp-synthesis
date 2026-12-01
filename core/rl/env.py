@@ -112,10 +112,23 @@ class BenchmarkEnv:
         return jnp.minimum(d_b, crit_dist)
 
 
+    def sample_start(self, rng: jax.Array) -> jnp.ndarray:
+        """
+        Start state of a training episode: with probability cfg.x0_start_fraction uniform in the start region
+        around x0 (as for the evaluation rollouts), otherwise uniform in the state space.
+        """
+        if self.cfg.x0_start_fraction <= 0:
+            return jax.random.uniform(rng, (self.obs_dim,), minval=self.obs_low_jnp, maxval=self.obs_high_jnp)
+        rng_choice, rng_state = jax.random.split(rng)
+        from_x0 = jax.random.uniform(rng_choice) < self.cfg.x0_start_fraction
+        low = jnp.where(from_x0, self.reset_low_jnp, self.obs_low_jnp)
+        high = jnp.where(from_x0, self.reset_high_jnp, self.obs_high_jnp)
+        return jax.random.uniform(rng_state, (self.obs_dim,), minval=low, maxval=high)
+
     def reset(self, rng_batch: jax.Array) -> tuple[jnp.ndarray, EnvState]:
         """Vectorized reset over parallel environments."""
         def _single_reset(rng):
-            state = jax.random.uniform(rng, (self.obs_dim,), minval=self.obs_low_jnp, maxval=self.obs_high_jnp)
+            state = self.sample_start(rng)
             norm_obs = self.normalize_obs(state)
             return norm_obs, EnvState(state=state, obs=norm_obs, steps=jnp.array(0, dtype=jnp.int32))
 
@@ -148,7 +161,7 @@ class BenchmarkEnv:
             truncated = steps >= self.cfg.max_steps
             done = terminated | truncated
 
-            reset_state = jax.random.uniform(rng_reset, (self.obs_dim,), minval=self.obs_low_jnp, maxval=self.obs_high_jnp)
+            reset_state = self.sample_start(rng_reset)
             final_state = jnp.where(done, reset_state, next_state)
             final_steps = jnp.where(done, 0, steps)
             final_obs = self.normalize_obs(final_state)
