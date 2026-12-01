@@ -25,7 +25,9 @@ output/*
 # Avoid ancillary folder to be pushed
 _ancillary/*
 
-# Experiment Q4 (ICLR_Q4.py): its logs and the figures generated from them
+# Experiments Q3 and Q4 (ICLR_Q3.py, ICLR_Q4.py): their logs and the tables and figures generated from them
+experiment_logs_Q3/
+tables_Q3/
 experiment_logs_Q4/
 experiment_logs_Q4_temp/
 figures_Q4/

@@ -5,6 +5,7 @@ import numpy as np
 
 from .affine import DoubleIntegrator, Test1D
 from .archcomp import ARCHCOMP_BENCHMARKS
+from .lograsm import LOGRASM_BENCHMARKS
 from .cartpole import CartPole, CartPole_hard
 from .quadcopter import (Quadcopter2D, Quadcopter2D_2agent, Quadcopter2D_battery, Quadcopter2D_x0set, Quadcopter3D,
                          Quadcopter3D_battery, Quadcopter3D_small)
@@ -20,6 +21,7 @@ BENCHMARKS = {cls.__name__: cls for cls in (
     Dubins4D_x0set, Quadcopter2D_x0set,
 )}
 BENCHMARKS.update(ARCHCOMP_BENCHMARKS)
+BENCHMARKS.update(LOGRASM_BENCHMARKS)
 
 
 def _fit_grid_budget(default_counts, budget):

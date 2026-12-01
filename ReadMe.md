@@ -164,6 +164,10 @@ python Main_IMDP.py --model DoubleIntegrator --dense --horizon 10         # the 
 | `Quadcopter2D_2agent` | 8 | 4 | Two independent Quadcopter2D agents. |
 | `Dubins4D_x0set` | 4 | 2 | Dubins4D from a set of initial states: 2k+1 cells in x and y (k = `--x0_set_size`), 5 in the angle and the velocity (experiment Q4). |
 | `Quadcopter2D_x0set` | 4 | 2 | Quadcopter2D from a set of initial states: 2k+1 cells in both positions (k = `--x0_set_size`), 5 in both velocities (experiment Q4). |
+| `CollisionAvoidance` | 2 | 2 | Point pushed away by two obstacles, from two initial boxes (logRASM, experiment Q3). |
+| `TripleIntegrator` | 3 | 1 | Linear triple integrator, from two initial boxes (logRASM, experiment Q3). |
+| `PlanarRobot` | 3 | 2 | Robot with acceleration and heading inputs among four obstacles (logRASM, experiment Q3). |
+| `Drone4D_logRASM` | 4 | 2 | Drone with cubic damping and crosswind; the paper's Q3 Drone4D (logRASM, experiment Q3). |
 
 ## Defining a benchmark
 
@@ -288,6 +292,7 @@ The `ICLR_*.py` launchers run batches of `Main_SVMDP.py` with fixed arguments:
 - `ICLR_Q1.py`: main benchmark runs. Edit `RUN_BENCHMARKS`, `ALGOS`, `SEEDS`, and `RUN_DENSE` at the top of the file to choose what to run.
 - `ICLR_Q1-fixed-buget.py`: dense baselines under fixed choice budgets (`--dense --fix_num_choices ...`).
 - `ICLR_Q2_a.py`, `ICLR_Q2_b.py`: sweeps over `--inflation_rate` and `--RL_actions_per_state` for Dubins3D and Quadcopter2D.
+- `ICLR_Q3.py`: comparison with the neural certificates of Badings et al. (CAV 2025) on the benchmarks in `benchmarks/lograsm/`: PPO over 5 seeds until the bound reaches 0.99, logged to `experiment_logs_Q3/` (not in git). `python ICLR_Q3.py --table [LOG_DIR]` writes the LaTeX table to `tables_Q3/` (runtime: mean and standard deviation over the seeds; bound: minimum, median, and maximum over the seeds, rounded down).
 - `ICLR_Q4.py`: sets of initial states of growing size (`--x0_set_size`) on `Quadcopter2D_x0set` and `Dubins4D_x0set`, with the dense baseline and PPO and SAC over 5 seeds, logged to `experiment_logs_Q4/` (not in git). `python ICLR_Q4.py --plot [LOG_DIR]` only writes the TikZ/pgfplots figures from the logs to `figures_Q4/`; runs of the old name `Drone4D_x0set` are read as `Quadcopter2D_x0set`.
 - `ICLR_figures.py`: runs that produce the paper figures.
 
@@ -296,7 +301,7 @@ The `ICLR_*.py` launchers run batches of `Main_SVMDP.py` with fixed arguments:
 # Repository structure
 
 - `Main_IMDP.py`, `Main_SVMDP.py`: entrypoints for the two abstraction paths.
-- `benchmarks/`: one module per system with its dynamics and benchmarks (`affine.py`, `cartpole.py`, `dubins.py`, `mountain_car.py`, `pendulum.py`, `quadcopter.py`, and the ARCH-COMP benchmarks in `archcomp/`); `base.py` holds the `Benchmark` base class, and `dynamics/` the noise distributions and interval arithmetic.
+- `benchmarks/`: one module per system with its dynamics and benchmarks (`affine.py`, `cartpole.py`, `dubins.py`, `mountain_car.py`, `pendulum.py`, `quadcopter.py`, the ARCH-COMP benchmarks in `archcomp/`, and the benchmarks of Badings et al. (CAV 2025) for experiment Q3 in `lograsm/`); `base.py` holds the `Benchmark` base class, and `dynamics/` the noise distributions and interval arithmetic.
 - `core/box.py`: the `Box` class for state spaces, input spaces, and regions.
 - `core/options.py`: command-line options shared by both entrypoints.
 - `core/specification.py`: specification types and horizon, their validation, and the initial values of the finite-horizon dynamic programs.
