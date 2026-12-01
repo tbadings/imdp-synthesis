@@ -7,6 +7,7 @@ import seaborn as sns
 from matplotlib.ticker import MaxNLocator
 from core.plotting.traces import _format_state_label_math
 from core.plotting.utils import col, save_fig, plot_missing_cells
+from core.specification import REACH_AVOID, SAFETY
 
 logger = logging.getLogger(__name__)
 
@@ -40,8 +41,12 @@ def heatmap(args, stamp, idx_show, slice_values=None, partition=None, results=No
     else:
         shrink = 0.8
 
+    # Colorbar label: the probability that the values bound, by the specification of the model
+    cbar_label = {REACH_AVOID: 'Reach-avoid Probability', SAFETY: 'Safety Probability'}.get(
+        getattr(kwargs.get('model'), 'spec', None), 'Satisfaction Probability')
+
     ax = sns.heatmap(DF, cmap='rocket', vmin=0, vmax=1, xticklabels=False, yticklabels=False, square=False,
-                     cbar_kws={'label': 'Satisfaction Probability', 'shrink': shrink, 'aspect': 25, 'pad': 0.03}, ax=ax)
+                     cbar_kws={'label': cbar_label, 'shrink': shrink, 'aspect': 25, 'pad': 0.03}, ax=ax)
     ax.set_box_aspect(1)
 
     # Frame styling
@@ -53,12 +58,12 @@ def heatmap(args, stamp, idx_show, slice_values=None, partition=None, results=No
     if not args.paper_figures:
         cbar = ax.collections[0].colorbar
         cbar.ax.tick_params(labelsize=18, length=5, width=1)
-        cbar.set_label('Satisfaction Probability', fontsize=18, labelpad=12)
+        cbar.set_label(cbar_label, fontsize=18, labelpad=12)
         cbar.outline.set_linewidth(1)
     else:
         cbar = ax.collections[0].colorbar
         cbar.ax.tick_params(labelsize=40, length=5, width=1)
-        cbar.set_label('Satisfaction Probability', fontsize=45, labelpad=12)
+        cbar.set_label(cbar_label, fontsize=45, labelpad=12)
         cbar.outline.set_linewidth(1)
 
     # Missing inactive cells
@@ -89,6 +94,8 @@ def heatmap(args, stamp, idx_show, slice_values=None, partition=None, results=No
     if args.plot_title and not args.paper_figures:
         ax.set_title(f"Heatmap for {args.model} ({filename})", fontsize=18, pad=12)
 
-    # Save figure
+    # Save figure. In paper style, the colorbar label is taller than the colorbar, and matplotlib's tight bounding box
+    # does not fully include it, so use a wider margin to avoid cropping it.
     fig.tight_layout()
-    save_fig(fig, Path(getattr(args, 'output_dir', 'output')) / f'{filename}_{stamp}')
+    save_fig(fig, Path(getattr(args, 'output_dir', 'output')) / f'{filename}_{stamp}',
+             pad_inches=0.3 if args.paper_figures else 0.1)

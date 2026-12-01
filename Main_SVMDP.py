@@ -17,7 +17,6 @@ from core.abstraction.svmdp.svmdp import SVMDP
 from core.abstraction.svmdp.dynprog import SVMDP_DP, SVMDP_DP_finite
 from core.options import parse_arguments
 from core.abstraction.partition import DensePartition, SparsePartition
-from core.box import Box
 from core.jax_config import configure_jax
 from core.specification import get_spec
 from core.utils import configure_logging, add_file_handler, policy_to_inputs, save_values_per_step, initial_states_names
@@ -49,9 +48,6 @@ if __name__ == '__main__':
         with open(ckpt_path, 'rb') as f:
             ckpt = pickle.load(f)
         model = ckpt['model']
-        # Checkpoints from before x0 became a Box hold the initial state as an array
-        if not isinstance(model.x0, Box):
-            model.x0 = Box.point(model.x0)
         partition = ckpt['partition']
         svmdp = ckpt['svmdp']
         args.model = ckpt['args'].model
@@ -235,12 +231,19 @@ if __name__ == '__main__':
             }, f, protocol=pickle.HIGHEST_PROTOCOL)
         logger.info('Checkpoint saved.\n')
 
-    # Export output dictionary to csv
+    # Export the run to csv: its arguments, its initial states x0 (as [lower, upper]), and the metrics. A run from a
+    # checkpoint lists the arguments of the run that made the checkpoint (they define its model and abstraction), with
+    # its own output directory and checkpoint path.
+    if args.load_checkpoint:
+        run_args = {**vars(ckpt['args']), 'output_dir': args.output_dir, 'load_checkpoint': args.load_checkpoint}
+    else:
+        run_args = {k: v for k, v in vars(args).items() if k not in ('rvi_device', 'jax_key')}
+    summary = {**run_args, 'x0': [model.x0.lower.tolist(), model.x0.upper.tolist()], **out_dict}
     csv_path = args.output_dir / 'summary.csv'
     with csv_path.open('w', newline='', encoding='utf-8') as csv_file:
         writer = csv.writer(csv_file)
         writer.writerow(['metric', 'value'])
-        writer.writerows(out_dict.items())
+        writer.writerows(summary.items())
     logger.info('Run summary saved to %s', csv_path)
     if values_s0 is not None:
         save_values_per_step(args.output_dir, values_s0)

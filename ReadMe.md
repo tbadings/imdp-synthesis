@@ -269,7 +269,7 @@ Depending on the entrypoint, benchmark, and options, that directory may contain:
 - `run_<timestamp>.log`: full log output.
 - `rl_policy.pkl`: the trained RL policy (sparse runs).
 - `rl_trajectories.{png,pdf}`: RL evaluation rollouts. With `--plot_SA_tube`, also `rl_trajectories_active_states.{png,pdf}`.
-- `summary.csv` (SVMDP only): RL, abstraction, and synthesis times; number of states, actions, and state-action pairs; optimal value in the initial state; empirical satisfaction probability. The specification and horizon are in the log (`- Specification: ...`).
+- `summary.csv` (SVMDP only): the run's arguments (for a run from a checkpoint, those of the run that made the checkpoint) and the initial states `x0` as `[lower, upper]`, followed by the RL, abstraction, and synthesis times; number of states, actions, and state-action pairs; the bound in the initial state (`optimal_value`; for a set of initial states, the minimum over its cells); empirical satisfaction probability. The specification and horizon are in the log (`- Specification: ...`).
 - `values_per_step.csv` (finite horizon only): the value in the initial state with `k` steps remaining, for `k = 0, ..., N`.
 - `checkpoint.pkl` (with `--save_checkpoint`).
 - Heatmaps of the synthesized values, and trajectory plots of the Monte Carlo traces.

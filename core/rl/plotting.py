@@ -102,7 +102,7 @@ def plot_rl_trajectories(args, base_model, eval_env, trajectories, dims, output_
     legend_handles = []
 
     # Goal & unsafe regions
-    regions = [(getattr(eval_env, "critical", None), CRITICAL_COLOR, 'darkred', 'Critical', CRITICAL_HATCH),
+    regions = [(getattr(eval_env, "critical", None), CRITICAL_COLOR, 'darkred', 'Unsafe', CRITICAL_HATCH),
                (getattr(eval_env, "goal", None), GOAL_COLOR, 'darkgreen', 'Goal', GOAL_HATCH)]
     for boxes, c, ec, lbl, hatch in regions:
         if boxes is not None and boxes.size > 0:
@@ -241,7 +241,7 @@ def plot_rl_trajectories_with_active_states(
 
     # Goal, unsafe, and optional charging regions.
     regions = [
-        (getattr(eval_env, "critical", None), CRITICAL_COLOR, "darkred", "Critical", CRITICAL_HATCH),
+        (getattr(eval_env, "critical", None), CRITICAL_COLOR, "darkred", "Unsafe", CRITICAL_HATCH),
         (getattr(eval_env, "goal", None), GOAL_COLOR, "darkgreen", "Goal", GOAL_HATCH),
     ]
     for boxes, color, edgecolor, label, hatch in regions:

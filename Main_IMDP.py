@@ -17,7 +17,6 @@ from core.abstraction.partition import DensePartition, SparsePartition
 from core.abstraction.imdp.imdp import IMDP
 from core.abstraction.imdp.rvi_jax import RVI_JAX, RVI_JAX_finite
 from core.abstraction.imdp.rvi_storm import RVI_STORM
-from core.box import Box
 from core.jax_config import configure_jax
 from core.specification import get_spec, check_solver_support
 from core.utils import configure_logging, add_file_handler, policy_to_inputs, save_values_per_step, initial_states_names
@@ -48,9 +47,6 @@ if __name__ == '__main__':
         with open(ckpt_path, 'rb') as f:
             ckpt = pickle.load(f)
         model = ckpt['model']
-        # Checkpoints from before x0 became a Box hold the initial state as an array
-        if not isinstance(model.x0, Box):
-            model.x0 = Box.point(model.x0)
         partition = ckpt['partition']
         imdp = ckpt['imdp']
         args.model = ckpt['args'].model
