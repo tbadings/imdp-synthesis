@@ -101,62 +101,6 @@ def save_values_per_step(output_dir, values_s0):
     logging.getLogger(__name__).info('Values per step saved to %s', path)
 
 
-def lexsort4d(array):
-    idxs = np.lexsort((
-        array[:, 3],
-        array[:, 2],
-        array[:, 1],
-        array[:, 0]
-    ))
-
-    return array[idxs]
-
-
-def cm2inch(*tupl):
-    '''
-    Convert centimeters to inches
-    '''
-
-    inch = 2.54
-    if isinstance(tupl[0], tuple):
-        return tuple(i / inch for i in tupl[0])
-    else:
-        return tuple(i / inch for i in tupl)
-
-
-def remove_consecutive_duplicates(trace):
-    '''
-    Remove consecutive duplicates from a given trace.
-
-    :param trace:
-    :return: Trace without duplicates
-    '''
-    done = False
-    i = 0
-    while not done:
-        # If same as next entry, remove it
-        if i >= len(trace) - 1:
-            done = True
-        else:
-            if np.all(trace[i] == trace[i + 1]):
-                trace = np.delete(trace, i + 1, axis=0)
-            else:
-                i += 1
-
-    return trace
-
-
-def jit_compile_count(jitted_function) -> int | None:
-    """Return JIT cache size if available, else ``None``."""
-    cache_size_fn = getattr(jitted_function, "_cache_size", None)
-    if cache_size_fn is None:
-        return None
-    try:
-        return int(cache_size_fn())
-    except Exception:
-        return None
-
-
 def initial_states_names(s0) -> tuple[str, str]:
     """
     Names of the initial state(s) s0 (state IDs) in log messages, as (state, value): ('s0=<ID>', 'v[<ID>]') for a

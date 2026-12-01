@@ -1,10 +1,11 @@
 """
 Experiment Q3: comparison with the neural certificates of Badings et al. (CAV 2025) on four of their benchmarks.
 
-`python ICLR_Q3.py` runs PPO with 5 seeds on each benchmark until the bound in the initial states reaches 0.99, the
-threshold the certificates are trained for (logs in experiment_logs_Q3). `python ICLR_Q3.py --table [LOG_DIR]` only
+`python experiments/ICLR_Q3.py` runs PPO with 5 seeds on each benchmark until the bound in the initial states reaches
+0.99, the threshold the certificates are trained for (logs in experiments/Q3).
+`python experiments/ICLR_Q3.py --table [LOG_DIR]` only
 writes the LaTeX table (to tables_Q3/neural_certificates.tex) from the run summaries in LOG_DIR (default
-experiment_logs_Q3), and prints it as text.
+experiments/Q3), and prints it as text.
 
 The table gives, per benchmark, the total runtime (RL training, abstraction, and synthesis; mean and sample standard
 deviation over the seeds) and the minimum, median, and maximum over the seeds of the bound in the initial states. The
@@ -14,14 +15,17 @@ runtimes and bounds of the certificates are the ones Badings et al. report.
 
 import csv
 import math
-import subprocess
 import sys
 from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
 from statistics import mean, median, stdev
 
-ROOT = Path(__file__).resolve().parent
+from experiment_runs import run_queue
+
+ROOT = Path(__file__).resolve().parents[1]
+# The table reads the benchmarks' dimensions from `benchmarks` (in the repository root)
+sys.path.insert(0, str(ROOT))
 
 # The benchmarks (benchmarks/lograsm/), their names in the table, and the certificates' results reported by
 # Badings et al. for the threshold 0.99: runtime (mean, standard deviation) in seconds, and bound
@@ -35,23 +39,14 @@ ALGOS = ["ppo"]
 SEEDS = range(5)
 # Synthesis stops once the bound in the initial states reaches the certificates' threshold
 SYNTHESIS_ARGS = ["--solver", "jax", "--satprob", "0.99"]
-LOG_DIR = ROOT / "experiment_logs_Q3"
+LOG_DIR = ROOT / "experiments" / "Q3"
 TABLE = ROOT / "tables_Q3" / "neural_certificates.tex"
 
 
-def run_fixed_SVMDP(args: list[str]) -> None:
-    result = subprocess.run([sys.executable, str(ROOT / "Main_SVMDP.py"), *args], cwd=ROOT)
-    if result.returncode != 0:
-        # Negative code = killed by a signal (-9 is typical for an OS out-of-memory kill)
-        print(f"!! Run failed (exit code {result.returncode}): {' '.join(args)}", file=sys.stderr)
-
-
 def run_experiment(log_dir: Path = LOG_DIR) -> None:
-    for model in BENCHMARKS:
-        for algo in ALGOS:
-            for seed in SEEDS:
-                run_fixed_SVMDP(["--model", model, "--algo", algo, "--seed", str(seed), "--output_root", str(log_dir),
-                                 *SYNTHESIS_ARGS])
+    run_queue([(f"{model} ({algo}, seed {seed})",
+                ["--model", model, "--algo", algo, "--seed", seed, "--output_root", log_dir, *SYNTHESIS_ARGS])
+               for model in BENCHMARKS for algo in ALGOS for seed in SEEDS])
 
 
 @lru_cache

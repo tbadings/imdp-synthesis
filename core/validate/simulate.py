@@ -27,9 +27,12 @@ class MonteCarloSim():
 
     All runs are simulated together: one jitted JAX loop advances every unfinished run by one step, until all
     runs have ended.
+
+    The noise and the initial states are drawn from the simulation's own random generator, seeded with seed, so
+    they do not depend on how much of NumPy's global random state other code used before.
     '''
 
-    def __init__(self, model, partition, policy, policy_inputs, x0, iterations=1000, sim_horizon=1000, random_initial_state=False, verbose=True, spec='reach_avoid', **kwargs):
+    def __init__(self, model, partition, policy, policy_inputs, x0, iterations=1000, sim_horizon=1000, random_initial_state=False, verbose=True, spec='reach_avoid', seed=0, **kwargs):
 
         logger.info('=== Start Monte Carlo simulations ===')
 
@@ -44,6 +47,7 @@ class MonteCarloSim():
         self.spec = spec
         self.iterations = iterations
         self.random_initial_state = random_initial_state
+        self.rng = np.random.default_rng(seed)
 
         # Predefine noise to speed up computations
         self.define_noise_values()
@@ -75,7 +79,7 @@ class MonteCarloSim():
         Predefine the noise values to speed up computations.
         '''
 
-        self.noise = self.model.noise.sample(size=(self.iterations, self.horizon))
+        self.noise = self.model.noise.sample(size=(self.iterations, self.horizon), rng=self.rng)
 
     def initial_states(self, x0):
         '''
@@ -105,11 +109,11 @@ class MonteCarloSim():
             return np.tile(boxes[0].lower, (self.iterations, 1)), np.full(self.iterations, s0)
 
         if len(boxes) == 1:
-            x = np.random.uniform(low=boxes[0].lower, high=boxes[0].upper, size=(self.iterations, self.model.n))
+            x = self.rng.uniform(low=boxes[0].lower, high=boxes[0].upper, size=(self.iterations, self.model.n))
         else:
             volume = np.array([np.prod(box.width) for box in boxes])
-            box = np.random.choice(len(boxes), size=self.iterations, p=volume / volume.sum() if np.all(volume > 0) else None)
-            x = np.random.uniform(low=np.array([b.lower for b in boxes])[box], high=np.array([b.upper for b in boxes])[box])
+            box = self.rng.choice(len(boxes), size=self.iterations, p=volume / volume.sum() if np.all(volume > 0) else None)
+            x = self.rng.uniform(low=np.array([b.lower for b in boxes])[box], high=np.array([b.upper for b in boxes])[box])
         return x, np.array([self.partition.x2state(xm)[0] for xm in x])
 
     def _runIterations(self, x0, s0):

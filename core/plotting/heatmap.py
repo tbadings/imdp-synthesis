@@ -11,7 +11,7 @@ from core.specification import REACH_AVOID, SAFETY
 
 logger = logging.getLogger(__name__)
 
-def heatmap(args, stamp, idx_show, slice_values=None, partition=None, results=None, filename="heatmap", **kwargs):
+def heatmap(args, stamp, idx_show, partition=None, results=None, filename="heatmap", **kwargs):
     if len(idx_show) != 2:
         logger.warning('The heatmap plot requires 2 dimensions to plot, got plot dimensions %s; skipping it.',
                        list(idx_show))

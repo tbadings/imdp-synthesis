@@ -1,17 +1,16 @@
 import logging
 import numpy as np
 from tqdm import tqdm
-from copy import copy, deepcopy
 import jax
 import jax.numpy as jnp
 import time
 import argparse
 from typing import Optional, Tuple, Union
-from jaxtyping import Array, UInt8, Bool, Float32, PyTree
+from jaxtyping import Array, UInt8, Float32
 
 from core.abstraction.imdp.imdp import IMDP
 from core.specification import initial_values
-from core.utils import jit_compile_count, initial_states_names
+from core.utils import initial_states_names
 
 logger = logging.getLogger(__name__)
 
@@ -157,7 +156,6 @@ def RVI_JAX(
     RND_SWEEPS: bool = False, 
     BATCH_SIZE: int = 2000, 
     policy_iteration: bool = False,
-    return_Q_values: bool = False,
     max_eval_it: int = 31,
 ) -> Tuple[Float32[Array, "nr_states"], UInt8[Array, "nr_states"]]:
 
@@ -172,7 +170,6 @@ def RVI_JAX(
     :param RND_SWEEPS: Whether to use random state sweeps
     :param BATCH_SIZE: Batch size for state updates
     :param policy_iteration: Whether to use policy iteration instead of value iteration
-    :param return_Q_values: Whether to return Q-values for all state-action pairs
     :param max_eval_it: Maximum evaluation iteration index (keeps eval_it <= max_eval_it, strictly < 32 by default)
     :return: Tuple of (values, policy_labels) where policy_labels[s] is the global action ID chosen for state s, or -1
     """

@@ -25,12 +25,17 @@ output/*
 # Avoid ancillary folder to be pushed
 _ancillary/*
 
-# Experiments Q3 and Q4 (ICLR_Q3.py, ICLR_Q4.py): their logs and the tables and figures generated from them
-experiment_logs_Q3/
+# Experiment scripts (experiments/ICLR_*.py): the runs' output folders (in experiments/Q1, experiments/Q2, ...), and
+# the tables of Q1 to Q3 and the figures of Q4 generated from them
+experiments/*/
+tables_Q1/
+tables_Q2/
 tables_Q3/
+figures_Q4/
+# Logs of Q3 and Q4 from before they were written to experiments/
+experiment_logs_Q3/
 experiment_logs_Q4/
 experiment_logs_Q4_temp/
-figures_Q4/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

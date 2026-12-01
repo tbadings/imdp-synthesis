@@ -24,7 +24,7 @@ from core.plotting.utils import plot_initial_states
 from core.options import parse_arguments
 from core.rl.config import RLConfig
 from core.rl.env import BenchmarkEnv
-from core.utils import initial_states_names
+from core.utils import initial_states_names, policy_to_inputs
 from core.validate.simulate import MonteCarloSim
 
 
@@ -118,14 +118,13 @@ def test_check_requires_a_box_in_the_state_space():
 def test_simulation_starts(partition):
     sim = MonteCarloSim.__new__(MonteCarloSim)
     sim.partition, sim.iterations, sim.random_initial_state = partition, 500, False
-    sim.model = grid_model(Box.point([0.5, 0.0]))
+    sim.model, sim.rng = grid_model(Box.point([0.5, 0.0])), np.random.default_rng(0)
 
     # A single initial state: every run starts in it, in the cell x2state finds
     x, s0 = sim.initial_states(Box.point([1.0, 2 / 3]))
     assert np.all(x == [1.0, 2 / 3]) and np.all(s0 == partition.x2state(np.array([1.0, 2 / 3]))[0])
 
     # A set: uniform in the box, each run in the cell of its start
-    np.random.seed(0)
     box = Box([-3.0, -2 / 3], [-1.0, 2 / 3])
     x, s0 = sim.initial_states(box)
     assert np.all((x >= box.lower) & (x <= box.upper))
@@ -197,8 +196,7 @@ def test_union_simulation_starts(partition):
     '''Each run starts in one of the boxes, with probability proportional to its volume, in the cell of its start.'''
     sim = MonteCarloSim.__new__(MonteCarloSim)
     sim.partition, sim.iterations, sim.random_initial_state = partition, 3000, False
-    sim.model = grid_model(UNION)
-    np.random.seed(0)
+    sim.model, sim.rng = grid_model(UNION), np.random.default_rng(0)
     x, s0 = sim.initial_states(UNION)
     inside = np.array([[np.all((xm >= b.lower) & (xm <= b.upper)) for b in UNION] for xm in x])
     assert np.all(inside.any(axis=1))
@@ -208,6 +206,28 @@ def test_union_simulation_starts(partition):
     assert abs(ratio - 1.5) < 0.25   # About 4 standard deviations at 3000 runs
     assert s0.tolist() == [partition.x2state(xm)[0] for xm in x]
 
+
+
+def test_simulation_draws_depend_on_its_seed_only(partition):
+    '''
+    The noise and the initial states of a simulation come from its own generator: the same seed gives the same runs,
+    whatever the state of NumPy's global random generator (from which the DP draws its sweep order before).
+    '''
+    model = grid_model(UNION)
+    policy = np.zeros(partition.size + 1, dtype=np.int32)
+
+    def simulate(seed, global_seed):
+        np.random.seed(global_seed)
+        sim = MonteCarloSim(model, partition, policy, policy_to_inputs(partition, policy), UNION, iterations=200,
+                            sim_horizon=20, verbose=False, seed=seed)
+        return sim.noise, np.stack([sim.results['traces'][m]['x'][0] for m in range(200)])
+
+    noise, x0 = simulate(seed=1, global_seed=0)
+    noise_global, x0_global = simulate(seed=1, global_seed=7)
+    np.testing.assert_array_equal(noise, noise_global)
+    np.testing.assert_array_equal(x0, x0_global)
+    noise_other, x0_other = simulate(seed=2, global_seed=0)
+    assert not np.array_equal(noise, noise_other) and not np.array_equal(x0, x0_other)
 
 def test_union_rl_reset_regions():
     '''One start region per box; the rollouts take a box uniformly at random.'''

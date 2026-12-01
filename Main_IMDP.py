@@ -32,7 +32,6 @@ if __name__ == '__main__':
 
     random.seed(args.seed)
     np.random.seed(args.seed)
-    args.jax_key = jax.random.PRNGKey(args.seed)
 
     # Set current working directory
     args.cwd = os.path.dirname(os.path.abspath(__file__))
@@ -248,7 +247,7 @@ if __name__ == '__main__':
         logger.info('Loaded simulation traces; skipping Monte Carlo simulations.')
     else:
         sim = MonteCarloSim(model, partition, policy, policy_inputs, model.x0, verbose=False, iterations=1000,
-                            sim_horizon=1000 if horizon is None else horizon, spec=spec)
+                            sim_horizon=1000 if horizon is None else horizon, spec=spec, seed=args.seed)
         sim_results = sim.results
         del sim
 
@@ -261,7 +260,6 @@ if __name__ == '__main__':
     if args.save_checkpoint:
         args_to_save = copy.copy(args)
         del args_to_save.rvi_device
-        del args_to_save.jax_key
         ckpt_path = args.output_dir / 'checkpoint.pkl'
         logger.info('Saving completed checkpoint to %s', ckpt_path)
         with open(ckpt_path, 'wb') as f:

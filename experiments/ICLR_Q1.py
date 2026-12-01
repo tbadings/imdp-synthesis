@@ -1,0 +1,261 @@
+"""
+Experiment Q1: the main results.
+
+`python experiments/ICLR_Q1.py` runs the experiment (logs in experiments/Q1); `python experiments/ICLR_Q1.py --table
+[LOG_DIR]` only writes Table 1 of the paper (tab:main_results, to tables_Q1/main_results.tex) from the run summaries in
+LOG_DIR (default experiments/Q1).
+
+The RL settings (PPO training, reward function, and the tube around the rollouts) live in
+each benchmark's `rl_config` in `benchmarks/`; only what is not benchmark-specific is passed
+here. Any RL option can still be overridden for all runs by adding e.g. "--total_timesteps",
+"1000" to EXTRA_ARGS below, which takes precedence over the benchmark's `rl_config`.
+"""
+
+import math
+import sys
+from collections import defaultdict
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+from statistics import mean
+
+from experiment_runs import ROOT, load_benchmark, options, read_runs, run_queue
+
+# Every benchmark of the experiment: the model-specific arguments, and whether the dense (no RL) baseline is run
+BENCHMARKS = {
+    'MountainCar':              {'args': ["--model", "MountainCar"], 'dense': True},
+    'Pendulum':                 {'args': ["--model", "Pendulum"], 'dense': True},
+    'CartPole':                 {'args': ["--model", "CartPole"], 'dense': False},
+    'CartPole_hard':            {'args': ["--model", "CartPole_hard"], 'dense': False},
+    'Dubins3D':                 {'args': ["--model", "Dubins3D"], 'dense': True},
+    'Dubins4D':                 {'args': ["--model", "Dubins4D"], 'dense': False},
+    'Quadcopter2D':             {'args': ["--model", "Quadcopter2D"], 'dense': True},
+    'Quadcopter2D_damping':     {'args': ["--model", "Quadcopter2D", "--damping", 0.1], 'dense': True},
+    'Quadcopter2D_2agent':      {'args': ["--model", "Quadcopter2D_2agent", "--compress_frs"], 'dense': False},
+    'Quadcopter3D':             {'args': ["--model", "Quadcopter3D"], 'dense': False},
+    'Quadcopter3D_small':       {'args': ["--model", "Quadcopter3D_small"], 'dense': False},
+    'Quadcopter2D_battery':     {'args': ["--model", "Quadcopter2D_battery", "--damping", 0.1], 'dense': True},
+    'Quadcopter3D_battery':     {'args': ["--model", "Quadcopter3D_battery", "--damping", 0], 'dense': False},
+}
+
+# Folder of the runs' output folders, relative to the repository root
+OUTPUT_ROOT = "experiments/Q1"
+# Arguments shared by all runs
+COMMON_ARGS = ["--solver", "jax", "--output_root", OUTPUT_ROOT]
+
+# To run particular benchmarks, simply change the selection below
+# RUN_BENCHMARKS = ['Quadcopter2D_2agent']
+RUN_BENCHMARKS = list(BENCHMARKS)
+
+RUN_DENSE = True           # Also run the dense baseline (once, seed 0) for benchmarks that have one
+ALGOS = ['ppo', 'sac']             # Any of 'ppo', 'sac'
+SEEDS = range(5)                 # E.g. range(5)
+EXTRA_ARGS = []             # Appended to every run, e.g. ["--total_timesteps", 1000]
+
+
+# ---------------------------------------------------------------------------------------------
+# Table 1 of the paper (tab:main_results) from the runs in experiments/Q1
+# ---------------------------------------------------------------------------------------------
+
+LOG_DIR = ROOT / OUTPUT_ROOT
+TABLE = ROOT / "tables_Q1" / "main_results.tex"
+
+# The labels in the paper of the benchmarks in Table 1 (also used by the fixed-budget table). The paper still calls the
+# quadcopters Drone4D and Drone6D.
+LABELS = {
+    'MountainCar':          r"\textbf{MountainCar}",
+    'Pendulum':             r"\textbf{Pendulum}",
+    'Dubins3D':             r"\textbf{Dubins3D}",
+    'CartPole':             r"\textbf{CartPole}",
+    'Dubins4D':             r"\textbf{Dubins4D}",
+    'Quadcopter2D':         r"\textbf{Drone4D}",
+    'Quadcopter2D_damping': r"\shortstack[l]{\textbf{Drone4D}\\(+damping)}",
+    'Quadcopter2D_battery': r"\shortstack[l]{\textbf{Drone4D}\\(+batt.+damp.)}",
+    'Quadcopter3D':         r"\textbf{Drone6D}",
+}
+# The benchmarks of Table 1 in paper order, with the LaTeX comment before their rows (or None)
+TABLE_ROWS = {
+    'MountainCar': "% d = 2",
+    'Pendulum': None,
+    'Dubins3D': "% d = 3",
+    'CartPole': "% d = 4",
+    'Dubins4D': None,
+    'Quadcopter2D': "% Drone4D and its variations",
+    'Quadcopter2D_damping': None,
+    'Quadcopter2D_battery': None,
+    'Quadcopter3D': "% d = 6",
+}
+METHODS = {"ppo": "Ours (PPO)", "sac": "Ours (SAC)"}
+DASH = r"\text{--}"
+
+HEADER = r"""\begin{table*}[t!]
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{0.75}
+\setlength{\aboverulesep}{0.35ex} % default: 0.4ex
+\setlength{\belowrulesep}{0.45ex} % default: 0.65ex
+\centering
+\caption{State-action dimensions $(d,m)$, abstraction sizes, runtimes (split into RL training, abstraction construction, and robust policy iteration; RPI), and reach-avoid probabilities (avg. over NUM_SEEDS seeds).}
+\label{tab:main_results}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llll rrr rrrr r}
+\toprule
+\multirow{2}{*}{\textbf{Benchmark}} & \multirow{2}{*}{$d$} & \multirow{2}{*}{$m$} & \multirow{2}{*}{\textbf{Method}} & \multicolumn{3}{c}{\textbf{Abstraction size}} & \multicolumn{4}{c}{\textbf{Runtime} (seconds)} & \textbf{Reach-avoid prob.} \\
+\cmidrule(lr){5-7} \cmidrule(lr){8-11} \cmidrule(lr){12-12}
+& & & & $|\S|$ & $|\A(s)|$ & $|\S| \cdot |\A(s)|$ & RL & Abstraction & RPI & Total & $\satprob^\star_{s_0}$ \\
+\midrule"""
+
+FOOTER = r"""\bottomrule
+\end{tabular}%
+}
+\end{table*}
+"""
+
+
+def benchmark_names(benchmarks: dict) -> dict[tuple[str, float], str]:
+    """The name of each benchmark in `benchmarks` (structured as BENCHMARKS) by its model and damping."""
+    names = {}
+    for name, benchmark in benchmarks.items():
+        opts = options(*benchmark['args'])
+        names[opts.model, opts.damping] = name
+    return names
+
+
+def benchmark_of(run: dict, names: dict) -> str | None:
+    """The name of the benchmark of a run in `names` (see benchmark_names), or None if it is not one of them."""
+    return names.get((run["model"], float(run["damping"])))
+
+
+def one_decimal(value) -> Decimal:
+    """Round half up, as in the paper (1.25e9 -> 1.3e9), unlike Python's round-half-to-even."""
+    return Decimal(value).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+
+
+def scientific(value) -> str:
+    exponent = math.floor(math.log10(value))
+    mantissa = one_decimal(Decimal(value).scaleb(-exponent))
+    if mantissa == 10:
+        exponent, mantissa = exponent + 1, Decimal("1.0")
+    power = str(exponent) if exponent < 10 else f"{{{exponent}}}"
+    return f"${mantissa} \\times 10^{power}$"
+
+
+def seconds(value) -> str:
+    return "$" + f"{one_decimal(value):,f}".replace(",", r"\,") + "$"
+
+
+def percentage(value) -> str:
+    return f"${one_decimal(Decimal(value) * 100)}\\%$"
+
+
+def _metrics(run: dict) -> dict:
+    """The metrics of a run in Table 1 as numbers (RL time 0 for a dense run)."""
+    return {"states": int(run["abstraction_states"]), "actions": int(run["abstraction_actions"]),
+            "choices": int(run["abstraction_state-actions"]), "time_rl": float(run.get("time_RL") or 0),
+            "time_abstraction": float(run["time_abstraction"]), "time_rpi": float(run["time_synthesis"]),
+            "prob": float(run["optimal_value"])}
+
+
+def _dense_cells(run: dict) -> list[str]:
+    r = _metrics(run)
+    return [scientific(r["states"]), str(r["actions"]), scientific(r["choices"]), DASH, seconds(r["time_abstraction"]),
+            seconds(r["time_rpi"]), seconds(r["time_abstraction"] + r["time_rpi"]), percentage(r["prob"])]
+
+
+def _oom_cells(name: str) -> list[str]:
+    """A dense baseline that is not run as it runs out of memory: the size of the full abstraction."""
+    bench = load_benchmark(*BENCHMARKS[name]['args'])
+    cells, actions = math.prod(bench.state_grid), math.prod(bench.input_grid)
+    return [scientific(cells), str(actions), scientific(cells * actions), DASH, r"\texttt{OOM}", DASH, DASH, DASH]
+
+
+def _ours_cells(runs: list[dict]) -> list[str]:
+    rs = [_metrics(run) for run in runs]
+    actions = [r["actions"] for r in rs]
+    return [scientific(mean(r["states"] for r in rs)),
+            str(actions[0]) if len(set(actions)) == 1 else f"{mean(actions):.1f}",
+            scientific(mean(r["choices"] for r in rs)), seconds(mean(r["time_rl"] for r in rs)),
+            seconds(mean(r["time_abstraction"] for r in rs)), seconds(mean(r["time_rpi"] for r in rs)),
+            seconds(mean(r["time_rl"] + r["time_abstraction"] + r["time_rpi"] for r in rs)),
+            percentage(mean(r["prob"] for r in rs))]
+
+
+def write_table(log_dir: Path = LOG_DIR, out_path: Path = TABLE) -> str:
+    """
+    Write Table 1 of the paper (tab:main_results) from the runs in `log_dir`, formatted as in the paper, and return it.
+
+    Per benchmark, the dense row is its dense run, or, for a benchmark whose dense baseline is not run as it runs out of
+    memory ('dense': False in BENCHMARKS), OOM with the size of the full abstraction. An "Ours" row is the mean over the
+    seeds of that RL algorithm. Runs are identified by the arguments in their summaries; if a configuration was run more
+    than once, the most recent run is used. Missing runs are reported, and give dashes (or a mean over fewer seeds,
+    marked by a comment in the table).
+    """
+    names = benchmark_names(BENCHMARKS)
+    dense, ours = {}, defaultdict(dict)  # dense[benchmark] = run; ours[benchmark, algo][seed] = run
+    other, below = set(), []
+    for run in read_runs(log_dir):
+        name = benchmark_of(run, names)
+        if name not in TABLE_ROWS:
+            other.add(name or run["model"])
+            continue
+        if run["dense"] == "True":
+            dense[name] = run
+        else:
+            ours[name, run["rl_algo"]][int(run["seed"])] = run
+        if run.get("empirical_satprob") and float(run["empirical_satprob"]) < float(run["optimal_value"]):
+            below.append(run["run"])
+
+    lines, warnings = [HEADER.replace("NUM_SEEDS", str(len(SEEDS)))], []
+    for index, (name, comment) in enumerate(TABLE_ROWS.items()):
+        bench = load_benchmark(*BENCHMARKS[name]['args'])
+        if index > 0:
+            lines.append(r"\midrule")
+        if comment:
+            lines.append(comment)
+        lines.append(rf"\multirow{{3}}{{*}}{{{LABELS[name]}}} & \multirow{{3}}{{*}}{{{bench.n}}} & \multirow{{3}}{{*}}{{{bench.p}}}")
+        if not BENCHMARKS[name]['dense']:
+            cells = _oom_cells(name)
+        elif name in dense:
+            cells = _dense_cells(dense[name])
+        else:
+            warnings.append(f"{name}: no dense run")
+            cells = [DASH] * 8
+        lines.append(" & Dense & " + " & ".join(cells) + r" \\")
+        for algo, method in METHODS.items():
+            runs = ours[name, algo]
+            if sorted(runs) != list(SEEDS):
+                warnings.append(f"{name} ({algo}): runs for seeds {sorted(runs)}, expected {list(SEEDS)}")
+                if runs:
+                    lines.append(f"% {method}: mean over seeds {sorted(runs)} only")
+            cells = _ours_cells(list(runs.values())) if runs else [DASH] * 8
+            lines.append(f" & & & {method} & " + " & ".join(cells) + r" \\")
+    table = "\n".join(lines) + "\n" + FOOTER
+
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(table)
+    print(f"Wrote {out_path}")
+    if other:
+        print(f"Runs of benchmarks not in Table 1 (ignored): {', '.join(sorted(other))}")
+    for warning in warnings:
+        print(f"!! {warning}", file=sys.stderr)
+    if below:
+        print(f"!! Empirical reach-avoid probability below the bound in {below}", file=sys.stderr)
+    return table
+
+
+if __name__ == "__main__":
+    if "--table" in sys.argv[1:]:
+        # Optionally followed by the log directory
+        write_table(*(Path(p) for p in sys.argv[sys.argv.index("--table") + 1:][:1]))
+        sys.exit(0)
+
+    queue = []
+    for name in RUN_BENCHMARKS:
+        benchmark = BENCHMARKS[name]
+        if RUN_DENSE and benchmark['dense']:
+            queue.append((f'{name} (dense)', [*benchmark['args'], *COMMON_ARGS, "--seed", 0, "--dense", *EXTRA_ARGS]))
+        for algo in ALGOS:
+            for seed in SEEDS:
+                queue.append((f'{name} ({algo}, seed {seed})',
+                              [*benchmark['args'], *COMMON_ARGS, "--seed", seed, "--algo", algo, *EXTRA_ARGS]))
+
+    run_queue(queue)

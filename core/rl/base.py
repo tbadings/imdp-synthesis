@@ -54,9 +54,6 @@ class BaseRL:
         """Apply the deterministic policy to a batch of normalized observations."""
         raise NotImplementedError
 
-    def predict_action(self, norm_obs: jnp.ndarray) -> jnp.ndarray:
-        return self.get_predict_fn()(norm_obs)
-
     def save(self, filepath):
         p = Path(filepath)
         p.parent.mkdir(parents=True, exist_ok=True)

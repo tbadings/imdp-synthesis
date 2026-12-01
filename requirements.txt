@@ -17,6 +17,9 @@ tqdm==4.67.1
 jaxtyping==0.3.7
 flax==0.12.9
 optax==0.2.8
+# JAX is pinned: another version can draw other random numbers for the same seed, and so train other RL policies.
+jax==0.12.0.1
+jaxlib==0.12.0.1
 
 # Tests (tests/).
 pytest==9.2.0

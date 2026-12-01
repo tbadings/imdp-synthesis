@@ -9,7 +9,7 @@ The continuous system is abstracted into a finite model, on which robust dynamic
 
 By default, the abstraction is restricted to a tube of states and actions around rollouts of a reinforcement learning (RL) policy (PPO or SAC). Use `--dense` to abstract the full state space instead.
 
-> **Note:** At present, the SVMDP path performs much better than the IMDP path, and it is the recommended default. All experiment scripts in this repository (`ICLR_*.py`) use `Main_SVMDP.py`.
+> **Note:** At present, the SVMDP path performs much better than the IMDP path, and it is the recommended default. All experiment scripts in this repository (`experiments/ICLR_*.py`) use `Main_SVMDP.py`.
 
 The codebase implements and builds on methods from the following papers:
 
@@ -37,18 +37,12 @@ pip install -r requirements.txt
 
 ## 2. JAX installation
 
-JAX should be installed differently depending on whether you wish to run the code on CPU or GPU.
+`requirements.txt` pins JAX to version 0.12.0.1, because another version can draw other random numbers for the same seed (and so train other RL policies). For CPU-only execution, it installs everything needed.
 
-For CPU-only execution:
-
-```bash
-pip install jax
-```
-
-For CUDA-enabled execution via conda:
+For CUDA-enabled execution via conda, install the CUDA build of the same version:
 
 ```bash
-conda install jaxlib=*=*cuda* jax cuda-nvcc -c conda-forge -c nvidia
+conda install jaxlib=0.12.0.1=*cuda* jax=0.12.0.1 cuda-nvcc -c conda-forge -c nvidia
 ```
 
 Apple Silicon note: in practice, CPU JAX has generally been more reliable here than JAX Metal.
@@ -238,7 +232,7 @@ Unless marked otherwise, options apply to both entrypoints. Run `python Main_SVM
 
 ## Reproducibility, output, and plotting
 
-- `--seed`: random seed for NumPy, JAX, and RL training.
+- `--seed`: random seed for the DP sweep order, RL training and evaluation, and the Monte Carlo simulations.
 - `--log-level {DEBUG,INFO,WARNING,ERROR}`: logging verbosity.
 - `--output_root`: root directory for timestamped run folders (default `output`).
 - `--save_checkpoint`, `--load_checkpoint PATH`: see below.
@@ -287,20 +281,20 @@ Rendering runs in a separate process, so a native OpenGL crash does not interrup
 
 # Experiment scripts
 
-The `ICLR_*.py` launchers run batches of `Main_SVMDP.py` with fixed arguments:
+The `ICLR_*.py` launchers in `experiments/` run batches of `Main_SVMDP.py` with fixed arguments. They can be started from any folder (e.g. `python experiments/ICLR_Q3.py` from the repository root). Each script passes `--output_root`, so the output folders of its runs go to its own folder in `experiments/` (not in git), as listed below. `python experiments/ICLR_<...>.py --table [LOG_DIR]` (for Q1 to Q3; for Q4, `--plot`) only writes the experiment's table of the paper (Q4: its figures) from the run summaries in LOG_DIR (default: the script's own folder in `experiments/`), to `tables_Q1/`, `tables_Q2/`, `tables_Q3/`, or `figures_Q4/` in the repository root (not in git). The tables of Q1 and Q2 are formatted as in `main.tex`, so they can replace those tables verbatim; runs are identified by the arguments in their `summary.csv`, and missing runs are reported and give dashes. All scripts run `Main_SVMDP.py` through `experiments/experiment_runs.py`: a script builds its list of runs, each with a label, and runs them in turn under a header `=== Run i/N: label ===`. A run that fails (e.g., out of memory) is reported and skipped, and at the end the script lists the failed runs (label and arguments) and exits with code 1. `python experiments/ICLR_<...>.py --list` prints a script's runs without running them.
 
-- `ICLR_Q1.py`: main benchmark runs. Edit `RUN_BENCHMARKS`, `ALGOS`, `SEEDS`, and `RUN_DENSE` at the top of the file to choose what to run.
-- `ICLR_Q1-fixed-buget.py`: dense baselines under fixed choice budgets (`--dense --fix_num_choices ...`).
-- `ICLR_Q2_a.py`, `ICLR_Q2_b.py`: sweeps over `--inflation_rate` and `--RL_actions_per_state` for Dubins3D and Quadcopter2D.
-- `ICLR_Q3.py`: comparison with the neural certificates of Badings et al. (CAV 2025) on the benchmarks in `benchmarks/lograsm/`: PPO over 5 seeds until the bound reaches 0.99, logged to `experiment_logs_Q3/` (not in git). `python ICLR_Q3.py --table [LOG_DIR]` writes the LaTeX table to `tables_Q3/` (runtime: mean and standard deviation over the seeds; bound: minimum, median, and maximum over the seeds, rounded down).
-- `ICLR_Q4.py`: sets of initial states of growing size (`--x0_set_size`) on `Quadcopter2D_x0set` and `Dubins4D_x0set`, with the dense baseline and PPO and SAC over 5 seeds, logged to `experiment_logs_Q4/` (not in git). `python ICLR_Q4.py --plot [LOG_DIR]` only writes the TikZ/pgfplots figures from the logs to `figures_Q4/`; runs of the old name `Drone4D_x0set` are read as `Quadcopter2D_x0set`.
-- `ICLR_figures.py`: runs that produce the paper figures.
-
-`experiment_logs/experiment_fixed_budget/` contains the summaries from the fixed-budget experiment and `create_table.py`, which turns them into a LaTeX table.
+- `ICLR_Q1.py`: main benchmark runs, in `experiments/Q1/`. Edit `RUN_BENCHMARKS`, `ALGOS`, `SEEDS`, and `RUN_DENSE` at the top of the file to choose what to run. `--table` writes Table 1 (`tab:main_results`) to `tables_Q1/main_results.tex`; runs of benchmarks that are not in the table are ignored.
+- `ICLR_Q1-fixed-buget.py`: dense baselines under fixed choice budgets (`--dense --fix_num_choices ...`), in `experiments/Q1-fixed-budget/`. `--table` writes `tab:fixed_budget_results` to `tables_Q1/fixed_budget.tex`.
+- `ICLR_Q2.py`: sweeps over `--inflation_rate` and `--RL_actions_per_state` for Dubins3D and Quadcopter2D, in `experiments/Q2/`. `--table` writes `tab:ablation_stacked` to `tables_Q2/ablation.tex`, with the benchmarks' own values (their `rl_config`) highlighted.
+- `ICLR_Q3.py`: comparison with the neural certificates of Badings et al. (CAV 2025) on the benchmarks in `benchmarks/lograsm/`: PPO over 5 seeds until the bound reaches 0.99, logged to `experiments/Q3/`. `python experiments/ICLR_Q3.py --table [LOG_DIR]` writes the LaTeX table to `tables_Q3/` (runtime: mean and standard deviation over the seeds; bound: minimum, median, and maximum over the seeds, rounded down).
+- `ICLR_Q4.py`: sets of initial states of growing size (`--x0_set_size`) on `Quadcopter2D_x0set` and `Dubins4D_x0set`, with the dense baseline and PPO and SAC over 5 seeds, logged to `experiments/Q4/` (the two runs for the rollout plots to `experiments/Q4/rollout_plots/`). `python experiments/ICLR_Q4.py --plot [LOG_DIR]` only writes the TikZ/pgfplots figures from the logs to `figures_Q4/`; runs of the old name `Drone4D_x0set` are read as `Quadcopter2D_x0set`.
+- `ICLR_figures.py`: runs that produce the paper figures, in `experiments/figures/`.
+- `ICLR_all.py`: runs all of the above in turn (Q1, Q1 fixed budget, Q2, and Q3, each followed by its table; Q4 followed by its figures; and the paper figures), each in its own process, so a failing launcher does not stop the others; a launcher counts as failed if any of its runs failed. `python experiments/ICLR_all.py Q3 Q4` runs only the named experiments, and `python experiments/ICLR_all.py --list` prints the commands without running them. At the end it prints the runtime of every step and marks the failed ones.
 
 # Repository structure
 
 - `Main_IMDP.py`, `Main_SVMDP.py`: entrypoints for the two abstraction paths.
+- `experiments/`: the `ICLR_*.py` experiment scripts (see [Experiment scripts](#experiment-scripts)).
 - `benchmarks/`: one module per system with its dynamics and benchmarks (`affine.py`, `cartpole.py`, `dubins.py`, `mountain_car.py`, `pendulum.py`, `quadcopter.py`, the ARCH-COMP benchmarks in `archcomp/`, and the benchmarks of Badings et al. (CAV 2025) for experiment Q3 in `lograsm/`); `base.py` holds the `Benchmark` base class, and `dynamics/` the noise distributions and interval arithmetic.
 - `core/box.py`: the `Box` class for state spaces, input spaces, and regions.
 - `core/options.py`: command-line options shared by both entrypoints.

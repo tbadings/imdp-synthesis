@@ -81,9 +81,8 @@ def check_monte_carlo(model, partition, values, policy, fixed, horizon, spec, n=
     bound = float(values[s])
     assert 0 < bound < 1
     x = (np.asarray(partition.regions['lower_bounds'][s]) + np.asarray(partition.regions['upper_bounds'][s])) / 2
-    np.random.seed(0)
     sim = MonteCarloSim(model, partition, policy, policy_to_inputs(partition, policy), Box.point(x),
-                        iterations=n, sim_horizon=horizon, verbose=False, spec=spec)
+                        iterations=n, sim_horizon=horizon, verbose=False, spec=spec, seed=0)
     assert sim.results['satprob'] >= bound - 3 * np.sqrt(bound * (1 - bound) / n) - 0.01
 
 
