@@ -147,7 +147,8 @@ class BaseRL:
 
         def _single_rollout(rng):
             rng_init, rng_steps = jax.random.split(rng)
-            init_state = jax.random.uniform(rng_init, (env.obs_dim,), minval=env.reset_low_jnp, maxval=env.reset_high_jnp)
+            reset_low, reset_high, rng_init = env.reset_region(rng_init)
+            init_state = jax.random.uniform(rng_init, (env.obs_dim,), minval=reset_low, maxval=reset_high)
 
             def _step_body(carry, key):
                 curr_state, is_done, hit_goal = carry

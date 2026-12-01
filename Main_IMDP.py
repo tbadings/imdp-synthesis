@@ -19,6 +19,7 @@ from core.abstraction.imdp.rvi_jax import RVI_JAX, RVI_JAX_finite
 from core.abstraction.imdp.rvi_storm import RVI_STORM
 from core.jax_config import configure_jax
 from core.specification import get_spec, check_solver_support
+from core.box import Box
 from core.utils import configure_logging, add_file_handler, policy_to_inputs, save_values_per_step, initial_states_names
 from core.rl import find_active
 
@@ -109,7 +110,7 @@ if __name__ == '__main__':
         #     print(f"  action {a_idx:3d}: u={np.array(u)}  FRS=[{np.array(lb)}, {np.array(ub)}]  grid_idx_lb={np.array(idx_lb)}")
         # print("=== End forward reachable sets ===\n")
 
-        if len(S0) == 1:
+        if isinstance(model.x0, Box) and model.x0.is_point:
             logger.info('Initial state x0=%s maps to state index %d (exists in partition: %s)',
                         model.x0.lower, s_init_debug, S0_exist)
         else:

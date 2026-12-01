@@ -6,7 +6,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from core.box import Box
+from core.box import Box, as_boxes
 
 EPS = 1e-3
 
@@ -260,6 +260,18 @@ def box2grid_idxs(box, boundary_lb, boundary_ub, number_per_dim):
     return np.stack(np.meshgrid(*axes, indexing='ij'), axis=-1).reshape(-1, box.dim)
 
 
+def boxes2grid_idxs(boxes, boundary_lb, boundary_ub, number_per_dim):
+    '''
+    Unit-cube grid indices of the cells that overlap any of the boxes (see box2grid_idxs), each once and in
+    lexicographic order (as box2grid_idxs orders the cells of a single box), shape [K, n].
+
+    :param boxes: Box, or list of Boxes (their union), in the state space
+    :param boundary_lb, boundary_ub, number_per_dim: The grid, see grid_bounds
+    '''
+    idxs = [box2grid_idxs(box, boundary_lb, boundary_ub, number_per_dim) for box in as_boxes(boxes)]
+    return idxs[0] if len(idxs) == 1 else np.unique(np.concatenate(idxs), axis=0)
+
+
 class _HyperrectangularPartition(object):
     """
     Base class for a partitioning of a state space into hyperrectangular regions (cells).
@@ -394,14 +406,14 @@ class _HyperrectangularPartition(object):
 
     def initial_states(self, x0):
         '''
-        State IDs of the initial states: the cells that overlap the box x0 (for a point, the cell that contains it, as
-        x2state finds it).
+        State IDs of the initial states: the cells that overlap x0 (for a point, the cell that contains it, as x2state
+        finds it).
 
-        :param x0: Box of initial states
+        :param x0: Box of initial states, or a list of Boxes (their union)
         :return: (state IDs, shape [K]; whether all K cells are in the partition). A cell absent from the partition
             has the missing-state sentinel as its ID.
         '''
-        grid_idxs = box2grid_idxs(x0, self.boundary_lb, self.boundary_ub, self.number_per_dim)
+        grid_idxs = boxes2grid_idxs(x0, self.boundary_lb, self.boundary_ub, self.number_per_dim)
         states, exists = zip(*map(self.grid_idx2state, grid_idxs))
         return np.array(states), all(exists)
 

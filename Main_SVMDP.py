@@ -19,6 +19,7 @@ from core.options import parse_arguments
 from core.abstraction.partition import DensePartition, SparsePartition
 from core.jax_config import configure_jax
 from core.specification import get_spec
+from core.box import Box, as_boxes
 from core.utils import configure_logging, add_file_handler, policy_to_inputs, save_values_per_step, initial_states_names
 from core.rl import find_active
 
@@ -134,7 +135,7 @@ if __name__ == '__main__':
         del actions
 
         out_dict['time_abstraction'] = time.time() - t
-        if len(S0) == 1:
+        if isinstance(model.x0, Box) and model.x0.is_point:
             logger.info('Initial state x0=%s → state index %d\n', model.x0.lower, S0[0])
         else:
             logger.info('Initial states x0=%s → %d state indices\n', model.x0, len(S0))
@@ -238,7 +239,9 @@ if __name__ == '__main__':
         run_args = {**vars(ckpt['args']), 'output_dir': args.output_dir, 'load_checkpoint': args.load_checkpoint}
     else:
         run_args = {k: v for k, v in vars(args).items() if k not in ('rvi_device', 'jax_key')}
-    summary = {**run_args, 'x0': [model.x0.lower.tolist(), model.x0.upper.tolist()], **out_dict}
+    # x0 as [lower, upper], or for a union of boxes, as a list of them
+    x0_bounds = [[box.lower.tolist(), box.upper.tolist()] for box in as_boxes(model.x0)]
+    summary = {**run_args, 'x0': x0_bounds[0] if isinstance(model.x0, Box) else x0_bounds, **out_dict}
     csv_path = args.output_dir / 'summary.csv'
     with csv_path.open('w', newline='', encoding='utf-8') as csv_file:
         writer = csv.writer(csv_file)

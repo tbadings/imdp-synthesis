@@ -1,5 +1,6 @@
 '''
-Tests for the initial states x0 of a benchmark, a Box: a single initial state (Box.point) or a set of initial states.
+Tests for the initial states x0 of a benchmark: a Box (a single initial state with Box.point, or a set of initial
+states), or a list of Boxes (their union).
 
 Checks the cells taken as initial states (the cells that overlap x0; for a point, the cell x2state finds), the
 benchmark check of x0, the start states of the Monte Carlo simulations and of the RL rollouts, the stopping check
@@ -7,15 +8,19 @@ of the SVMDP dynamic program over several initial states, and the x0 boxes of th
 repository root with: python -m pytest tests
 '''
 
+import jax
+import matplotlib
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
 import benchmarks
 from benchmarks.affine import AffineDynamics
 from core.abstraction.partition import (DensePartition, IndexedActions, SparsePartition, box2grid_idxs,
-                                        grid_bounds)
+                                        boxes2grid_idxs, grid_bounds)
 from core.abstraction.svmdp.dynprog import _initial_value_and_gap
 from core.box import Box
+from core.plotting.utils import plot_initial_states
 from core.options import parse_arguments
 from core.rl.config import RLConfig
 from core.rl.env import BenchmarkEnv
@@ -100,6 +105,14 @@ def test_check_requires_a_box_in_the_state_space():
         grid_model(Box.point([0.5, 0.0, 0.0]))
     with pytest.raises(ValueError, match='must lie in the state space'):
         grid_model(Box([3.5, 0.0], [4.5, 1.0]))
+    # A union of boxes: a non-empty list of Boxes, each in the state space
+    grid_model([Box.point([0.5, 0.0]), Box([-3.0, -2 / 3], [-1.0, 2 / 3])])
+    with pytest.raises(ValueError, match='must be a Box'):
+        grid_model([])
+    with pytest.raises(ValueError, match='must be a Box'):
+        grid_model([Box.point([0.5, 0.0]), np.array([1.0, 0.0])])
+    with pytest.raises(ValueError, match='must lie in the state space'):
+        grid_model([Box.point([0.5, 0.0]), Box([3.5, 0.0], [4.5, 1.0])])
 
 
 def test_simulation_starts(partition):
@@ -125,12 +138,12 @@ def test_rl_reset_region():
     cfg = RLConfig(reset_margin=0.1)
     env = BenchmarkEnv(grid_model(Box.point([0.5, 0.0])), cfg)
     width = np.array([1.0, 2 / 3])
-    np.testing.assert_allclose(env.reset_low, [0.0, 0.0] - 0.1 * width, rtol=0, atol=1e-6)
-    np.testing.assert_allclose(env.reset_high, [1.0, 2 / 3] + 0.1 * width, rtol=0, atol=1e-6)
+    np.testing.assert_allclose(env.reset_low, [[0.0, 0.0] - 0.1 * width], rtol=0, atol=1e-6)
+    np.testing.assert_allclose(env.reset_high, [[1.0, 2 / 3] + 0.1 * width], rtol=0, atol=1e-6)
 
     env = BenchmarkEnv(grid_model(Box([-3.0, -2 / 3], [-1.0, 2 / 3])), cfg)
-    np.testing.assert_allclose(env.reset_low, [-3.0, -2 / 3] - 0.1 * width, rtol=0, atol=1e-6)
-    np.testing.assert_allclose(env.reset_high, [-1.0, 2 / 3] + 0.1 * width, rtol=0, atol=1e-6)
+    np.testing.assert_allclose(env.reset_low, [[-3.0, -2 / 3] - 0.1 * width], rtol=0, atol=1e-6)
+    np.testing.assert_allclose(env.reset_high, [[-1.0, 2 / 3] + 0.1 * width], rtol=0, atol=1e-6)
 
 
 def test_dp_stops_on_the_minimum_over_the_initial_states():
@@ -152,3 +165,71 @@ def test_q4_benchmarks(name, scaled, k):
     span = x0_cells.max(axis=0) - x0_cells.min(axis=0) + 1
     assert span.tolist() == [2 * k + 1 if d in scaled else 5 for d in range(4)]
     assert len(x0_cells) == np.prod(span)
+
+
+# Unions of boxes: two boxes on the 8 x 6 grid (cells of width 1 x 2/3), the second one overlapping cell (2, 3) of the
+# first one
+UNION = [Box([-3.0, -2 / 3], [-1.0, 2 / 3]), Box([-2.0, 0.0], [1.0, 2 / 3])]
+UNION_CELLS = {(1, 2), (2, 2), (1, 3), (2, 3), (3, 3), (4, 3)}
+
+
+def test_union_cells(partition):
+    '''The initial states of a union are the cells of its boxes, each once; a single box keeps its own order.'''
+    lb, ub, n = partition.boundary_lb, partition.boundary_ub, partition.number_per_dim
+    idxs = boxes2grid_idxs(UNION, lb, ub, n)
+    assert len(idxs) == len(UNION_CELLS) and {tuple(c) for c in idxs} == UNION_CELLS
+    np.testing.assert_array_equal(boxes2grid_idxs(UNION[0], lb, ub, n), box2grid_idxs(UNION[0], lb, ub, n))
+    S0, exists = partition.initial_states(UNION)
+    assert exists and sorted(S0.tolist()) == sorted(partition.grid_idx2state(c)[0] for c in UNION_CELLS)
+
+
+def test_union_in_sparse_partition_reports_missing_cells():
+    model = grid_model(UNION)
+    all_cells = np.array([[i, j] for i in range(8) for j in range(6)])
+    keep = ~np.all(all_cells == [4, 3], axis=1)   # A cell of the second box only
+    actions = IndexedActions(np.zeros((int(keep.sum()), 1), dtype=np.uint8), np.zeros((1, 1), dtype=np.float32))
+    partition = SparsePartition(model=model, active_states=all_cells[keep], active_actions=actions)
+    S0, exists = partition.initial_states(model.x0)
+    assert not exists and len(S0) == len(UNION_CELLS) and np.sum(S0 == partition.size) == 1
+
+
+def test_union_simulation_starts(partition):
+    '''Each run starts in one of the boxes, with probability proportional to its volume, in the cell of its start.'''
+    sim = MonteCarloSim.__new__(MonteCarloSim)
+    sim.partition, sim.iterations, sim.random_initial_state = partition, 3000, False
+    sim.model = grid_model(UNION)
+    np.random.seed(0)
+    x, s0 = sim.initial_states(UNION)
+    inside = np.array([[np.all((xm >= b.lower) & (xm <= b.upper)) for b in UNION] for xm in x])
+    assert np.all(inside.any(axis=1))
+    # Volumes 8/3 and 2 with an overlap of 2/3: as the boxes are taken in proportion to their volumes, the starts
+    # outside the overlap are in the ratio (8/3 - 2/3) : (2 - 2/3) = 1.5
+    ratio = np.mean(inside[:, 0] & ~inside[:, 1]) / np.mean(~inside[:, 0] & inside[:, 1])
+    assert abs(ratio - 1.5) < 0.25   # About 4 standard deviations at 3000 runs
+    assert s0.tolist() == [partition.x2state(xm)[0] for xm in x]
+
+
+def test_union_rl_reset_regions():
+    '''One start region per box; the rollouts take a box uniformly at random.'''
+    env = BenchmarkEnv(grid_model(UNION), RLConfig(reset_margin=0.0))
+    np.testing.assert_allclose(env.reset_low, [[-3.0, -2 / 3], [-2.0, 0.0]], rtol=0, atol=1e-6)
+    np.testing.assert_allclose(env.reset_high, [[-1.0, 2 / 3], [1.0, 2 / 3]], rtol=0, atol=1e-6)
+
+    def start(rng):
+        low, high, rng = env.reset_region(rng)
+        return jax.random.uniform(rng, (2,), minval=low, maxval=high)
+
+    x = np.asarray(jax.vmap(start)(jax.random.split(jax.random.PRNGKey(0), 2000)))
+    in_box = np.array([[np.all((xm >= b.lower - 1e-6) & (xm <= b.upper + 1e-6)) for b in UNION] for xm in x])
+    assert np.all(in_box.any(axis=1))
+    only_first, only_second = np.mean(in_box[:, 0] & ~in_box[:, 1]), np.mean(~in_box[:, 0] & in_box[:, 1])
+    assert only_first > 0.3 and only_second > 0.3
+
+
+def test_union_plot():
+    matplotlib.use('Agg')
+    fig, ax = plt.subplots()
+    patch = plot_initial_states(ax, grid_model(UNION), [0, 1])
+    assert len(ax.patches) == 2 and patch.get_label() == 'Initial states'
+    assert plot_initial_states(ax, grid_model(Box.point([0.5, 0.0])), [0, 1]) is None
+    plt.close(fig)

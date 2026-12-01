@@ -4,7 +4,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from core.abstraction.partition import cell_range
-from core.box import Box
+from core.box import Box, as_boxes
 
 from .config import RLConfig
 
@@ -52,16 +52,20 @@ class BenchmarkEnv:
         self.distance_span = np.where(span > 0, span, 1.0).astype(np.float32)
         self.distance_weights = np.broadcast_to(np.asarray(cfg.distance_cost, dtype=np.float32), (self.obs_dim,))
 
-        # Reset region: the cells that overlap the initial states x0 (for a single initial state, its cell), widened
-        # by reset_margin of a cell on each side. For a single x0 on a grid line, this lookup can pick the cell below
-        # the one the partition picks (on Dubins3D/4D it does, in the angle); both cells contain x0.
-        first, last = cell_range((model.x0.lower - self.obs_low) / self.bin_widths,
-                                 (model.x0.upper - self.obs_low) / self.bin_widths, model.x0.upper > model.x0.lower)
-        cell_lb = self.obs_low + first * self.bin_widths
-        cell_ub = self.obs_low + last * self.bin_widths + self.bin_widths
+        # Reset regions, one per box of the initial states x0 (shape [boxes, n]): the cells that overlap the box (for a
+        # single initial state, its cell), widened by reset_margin of a cell on each side. For a single x0 on a grid
+        # line, this lookup can pick the cell below the one the partition picks (on Dubins3D/4D it does, in the
+        # angle); both cells contain x0.
         eps = cfg.reset_margin * self.bin_widths
-        self.reset_low = np.clip(cell_lb - eps, self.obs_low, self.obs_high)
-        self.reset_high = np.clip(cell_ub + eps, self.obs_low, self.obs_high)
+        reset_low, reset_high = [], []
+        for box in as_boxes(model.x0):
+            first, last = cell_range((box.lower - self.obs_low) / self.bin_widths,
+                                     (box.upper - self.obs_low) / self.bin_widths, box.upper > box.lower)
+            cell_lb = self.obs_low + first * self.bin_widths
+            cell_ub = self.obs_low + last * self.bin_widths + self.bin_widths
+            reset_low.append(np.clip(cell_lb - eps, self.obs_low, self.obs_high))
+            reset_high.append(np.clip(cell_ub + eps, self.obs_low, self.obs_high))
+        self.reset_low, self.reset_high = np.array(reset_low), np.array(reset_high)
 
         # JAX arrays for JIT execution
         self.obs_low_jnp = jnp.asarray(self.obs_low)
@@ -117,6 +121,17 @@ class BenchmarkEnv:
         return jnp.minimum(d_b, crit_dist)
 
 
+    def reset_region(self, rng: jax.Array) -> tuple[jnp.ndarray, jnp.ndarray, jax.Array]:
+        """
+        Bounds (low, high) of the reset region of a box of x0 chosen uniformly at random, and the key to sample in it.
+        With a single box, that box is taken and the key is returned unused.
+        """
+        if len(self.reset_low) == 1:
+            return self.reset_low_jnp[0], self.reset_high_jnp[0], rng
+        rng, rng_box = jax.random.split(rng)
+        box = jax.random.randint(rng_box, (), 0, len(self.reset_low))
+        return self.reset_low_jnp[box], self.reset_high_jnp[box], rng
+
     def sample_start(self, rng: jax.Array) -> jnp.ndarray:
         """
         Start state of a training episode: with probability cfg.x0_start_fraction uniform in the start region
@@ -126,8 +141,9 @@ class BenchmarkEnv:
             return jax.random.uniform(rng, (self.obs_dim,), minval=self.obs_low_jnp, maxval=self.obs_high_jnp)
         rng_choice, rng_state = jax.random.split(rng)
         from_x0 = jax.random.uniform(rng_choice) < self.cfg.x0_start_fraction
-        low = jnp.where(from_x0, self.reset_low_jnp, self.obs_low_jnp)
-        high = jnp.where(from_x0, self.reset_high_jnp, self.obs_high_jnp)
+        reset_low, reset_high, rng_state = self.reset_region(rng_state)
+        low = jnp.where(from_x0, reset_low, self.obs_low_jnp)
+        high = jnp.where(from_x0, reset_high, self.obs_high_jnp)
         return jax.random.uniform(rng_state, (self.obs_dim,), minval=low, maxval=high)
 
     def reset(self, rng_batch: jax.Array) -> tuple[jnp.ndarray, EnvState]:

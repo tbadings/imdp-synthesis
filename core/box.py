@@ -12,7 +12,8 @@ class Box:
         state_space = Box([-20, -2, -20, -2], [20, 2, 20, 2], names=['x_pos', 'x_vel', 'y_pos', 'y_vel'])
         goal = state_space.restrict(x_pos=(12, 18), y_pos=(12, 18))   # velocities keep the state-space bounds
 
-    A box can also hold a single point, see point(); the initial states x0 of a benchmark are a box of either kind.
+    A box can also hold a single point, see point(). The initial states x0 of a benchmark are a box of either kind, or a
+    list of boxes (their union); as_boxes() gives the boxes of either form as a list.
 
     The bounds are read-only float arrays.
     '''
@@ -116,3 +117,8 @@ class Box:
     def __repr__(self):
         names = '' if self.names is None else f', names={list(self.names)}'
         return f'Box({self.lower.tolist()}, {self.upper.tolist()}{names})'
+
+
+def as_boxes(boxes):
+    '''The boxes of a Box or of a list of Boxes (their union, such as the initial states x0 of a benchmark), as a list.'''
+    return [boxes] if isinstance(boxes, Box) else list(boxes)

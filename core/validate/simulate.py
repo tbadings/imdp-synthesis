@@ -6,7 +6,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from core.box import Box
+from core.box import Box, as_boxes
 
 logger = logging.getLogger(__name__)
 
@@ -79,28 +79,37 @@ class MonteCarloSim():
 
     def initial_states(self, x0):
         '''
-        Initial continuous state of each run: uniform in the box of initial states x0 (for a single initial state,
-        x0 itself), or with random_initial_state, uniform in the partition cells that overlap x0.
+        Initial continuous state of each run: uniform in the initial states x0 (for a single initial state, x0 itself).
+        For a list of boxes, each run takes a box with probability proportional to its volume, which is uniform over
+        their union if they do not overlap (every box is equally likely if one has no volume). With
+        random_initial_state, each box is first replaced by the partition cells that overlap it.
 
-        :param x0: Box of initial states
+        :param x0: Box of initial states, or a list of Boxes (their union)
         :return:
             - x0: Initial continuous state per run, shape [iterations, n].
             - s0: State ID of the partition cell of each run's initial state, shape [iterations].
         '''
 
+        boxes = as_boxes(x0)
+        if self.random_initial_state:
+            # The cells that overlap a box form a box of cells
+            lower_bounds = np.asarray(self.partition.regions['lower_bounds'])
+            upper_bounds = np.asarray(self.partition.regions['upper_bounds'])
+            boxes = [Box(np.min(lower_bounds[S], axis=0), np.max(upper_bounds[S], axis=0))
+                     for S in (self.partition.initial_states(box)[0] for box in boxes)]
+
         # The cells are determined on the host with the partition's lookup, as for the reported value in x0. A single
         # x0 often lies on a cell boundary, where the rounding of the batched lookup could pick a neighboring cell.
-        S0, _ = self.partition.initial_states(x0)
+        if len(boxes) == 1 and boxes[0].is_point:
+            s0 = self.partition.initial_states(boxes[0])[0][0]
+            return np.tile(boxes[0].lower, (self.iterations, 1)), np.full(self.iterations, s0)
 
-        if self.random_initial_state:
-            # The cells that overlap x0 form a box of cells
-            x0 = Box(np.min(np.asarray(self.partition.regions['lower_bounds'])[S0], axis=0),
-                     np.max(np.asarray(self.partition.regions['upper_bounds'])[S0], axis=0))
-
-        if x0.is_point:
-            return np.tile(x0.lower, (self.iterations, 1)), np.full(self.iterations, S0[0])
-
-        x = np.random.uniform(low=x0.lower, high=x0.upper, size=(self.iterations, self.model.n))
+        if len(boxes) == 1:
+            x = np.random.uniform(low=boxes[0].lower, high=boxes[0].upper, size=(self.iterations, self.model.n))
+        else:
+            volume = np.array([np.prod(box.width) for box in boxes])
+            box = np.random.choice(len(boxes), size=self.iterations, p=volume / volume.sum() if np.all(volume > 0) else None)
+            x = np.random.uniform(low=np.array([b.lower for b in boxes])[box], high=np.array([b.upper for b in boxes])[box])
         return x, np.array([self.partition.x2state(xm)[0] for xm in x])
 
     def _runIterations(self, x0, s0):

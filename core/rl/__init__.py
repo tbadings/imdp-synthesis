@@ -4,7 +4,7 @@ from pathlib import Path
 import time
 import numpy as np
 
-from core.abstraction.partition import IndexedActions, box2grid_idxs, grid_bounds, input_grid_points
+from core.abstraction.partition import IndexedActions, boxes2grid_idxs, grid_bounds, input_grid_points
 
 from .base import BaseRL
 from .config import RLConfig, resolve_rl_config
@@ -63,7 +63,7 @@ def find_active(model, args, return_sweep_priority=False):
     # missed (the cells the partition takes as initial states). For a single initial state, the rollouts almost
     # always visit its cell already.
     dims = tuple(int(n) for n in model.state_grid)
-    x0_cells = box2grid_idxs(model.x0, *grid_bounds(model))
+    x0_cells = boxes2grid_idxs(model.x0, *grid_bounds(model))
     missing = ~np.isin(np.ravel_multi_index(x0_cells.T, dims), np.ravel_multi_index(newly_visited.T, dims))
     if np.any(missing):
         # Keep the visited cells sorted, as the rollouts return them

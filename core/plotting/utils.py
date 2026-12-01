@@ -7,6 +7,8 @@ from matplotlib.patches import Rectangle
 from matplotlib.ticker import MaxNLocator, FuncFormatter
 from matplotlib.collections import LineCollection
 
+from core.box import as_boxes
+
 mpl.rcParams.update({'pdf.fonttype': 42, 'ps.fonttype': 42, 'mathtext.fontset': 'cm', 'hatch.linewidth': 0.3})
 
 # Color constants
@@ -53,15 +55,17 @@ def plot_boxes(ax, args, model, plot_dimensions=[0, 1], labels=False, latex=Fals
 
 def plot_initial_states(ax, model, plot_dimensions):
     '''
-    Draw the box of initial states x0 if it has a width in the plotted dimensions (a single initial state is not drawn).
+    Draw each box of the initial states x0 that has a width in the plotted dimensions (a single initial state is not
+    drawn).
 
-    :return: The patch, or None
+    :return: The first patch (labeled, for a legend), or None
     '''
     d = list(plot_dimensions)
-    if not np.any(model.x0.width[d] > 0):
-        return None
-    return ax.add_patch(Rectangle(model.x0.lower[d], *model.x0.width[d], facecolor=mcolors.to_rgba(col(X0_COLOR), 0.3),
-                                  edgecolor=col(X0_COLOR), lw=1.5, zorder=3, label='Initial states'))
+    patches = [ax.add_patch(Rectangle(box.lower[d], *box.width[d], facecolor=mcolors.to_rgba(col(X0_COLOR), 0.3),
+                                      edgecolor=col(X0_COLOR), lw=1.5, zorder=3,
+                                      label='Initial states' if i == 0 else None))
+               for i, box in enumerate(b for b in as_boxes(model.x0) if np.any(b.width[d] > 0))]
+    return patches[0] if patches else None
 
 def plot_grid(ax, state_min, state_max, size=[1, 1]):
     # Background grid lines
