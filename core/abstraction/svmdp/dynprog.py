@@ -56,14 +56,35 @@ def _robust_backups(grid, slots, union_span, max_span):
     :return: Tuple (improve, evaluate) of functions over a batch of states, both called as
         f(lb, ub, probs, V, directory). improve maximizes over the actions and returns (values, actions);
         evaluate takes the inputs of one action per state and returns the values.
+
+        improve takes V of shape [size] (one value function) or [size, K] (K value functions side by side,
+        e.g. the lower and upper bound, backed up together); its values then have shape [B, K], and the actions
+        maximize the first column. Reading the K values of a cell with one gather is what makes backing them up
+        together cheaper than one by one. evaluate takes V of shape [size, K] and backs up its first column only.
     """
     D = len(slots)
     bounds = np.cumsum((0,) + tuple(slots))
     # Dimensions with a single interval (no noise) reduce to a plain minimum; reduce them first
     order = sorted(range(D), key=lambda d: slots[d] > 1)
 
-    def value(lb, ub, probs, V, directory):
-        '''Robust value of one state-action pair (lb, ub: [sum(slots)]; probs: [prod(slots)]).'''
+    def robust_value(values, starts, lengths, probs):
+        '''Probability-weighted sum of the minima over the successor boxes, from the values of the union box.'''
+        minima = values
+        for d in order:
+            if slots[d] == 1:
+                minima = jnp.min(minima, axis=d, keepdims=True)
+            else:
+                minima = _interval_minima(minima, starts[d], lengths[d], d, max_span[d])
+
+        # Boxes with an unused slot have probability 0
+        return jnp.clip(probs @ minima.reshape(-1), 0.0, 1.0)
+
+    def value(lb, ub, probs, V, directory, column=None):
+        '''
+        Robust value of one state-action pair (lb, ub: [sum(slots)]; probs: [prod(slots)]), for every column
+        of V (shape [K]) if V has shape [size, K], else a scalar. With column, V must have shape [size, K] and
+        only that column is backed up.
+        '''
         lb, ub = lb.astype(jnp.int32), ub.astype(jnp.int32)
         cols, starts, lengths = [], [], []
         for d in range(D):
@@ -74,22 +95,20 @@ def _robust_backups(grid, slots, union_span, max_span):
             starts.append(lb_d - lb_d[0])
             lengths.append(ub_d - lb_d + 1)
 
-        minima = V[grid.positions(cols, directory)]
-        for d in order:
-            if slots[d] == 1:
-                minima = jnp.min(minima, axis=d, keepdims=True)
-            else:
-                minima = _interval_minima(minima, starts[d], lengths[d], d, max_span[d])
-
-        # Boxes with an unused slot have probability 0
-        return jnp.clip(probs @ minima.reshape(-1), 0.0, 1.0)
+        positions = grid.positions(cols, directory)
+        if column is not None:
+            return robust_value(V[positions, column], starts, lengths, probs)
+        if V.ndim == 1:
+            return robust_value(V[positions], starts, lengths, probs)
+        # One gather reads all K values of every cell: [*union_span, K]
+        return jax.vmap(robust_value, in_axes=(-1, None, None, None))(V[positions], starts, lengths, probs)
 
     def improvement(lb, ub, probs, V, directory):
         values = jax.vmap(value, in_axes=(0, 0, 0, None, None))(lb, ub, probs, V, directory)
-        return jnp.max(values), jnp.argmax(values)
+        return jnp.max(values, axis=0), jnp.argmax(values if V.ndim == 1 else values[:, 0])
 
     improve = jax.vmap(improvement, in_axes=(0, 0, 0, None, None))
-    evaluate = jax.vmap(value, in_axes=(0, 0, 0, None, None))
+    evaluate = jax.vmap(partial(value, column=0), in_axes=(0, 0, 0, None, None))
 
     return improve, evaluate
 
@@ -101,20 +120,25 @@ def _batch_updates(grid, slots, union_span, max_span):
     Later batches read the values that earlier batches wrote (Gauss-Seidel across batches), which speeds up
     the convergence of the unbounded-horizon DP. See _robust_backups for the parameters.
 
-    :return: Tuple (improve_batch, evaluate_batch) of jitted functions that donate their input value grids
+    The values are kept as one array W of shape [size, 2]: the lower bound (column 0) and the upper bound
+    (column 1) of every cell side by side, so a single gather reads both.
+
+    :return: Tuple (improve_batch, evaluate_batch) of jitted functions that donate their input value grid W.
+        improve_batch backs up both bounds and returns (W, actions), with the actions maximizing the lower bound;
+        evaluate_batch backs up the lower bound only, under the given actions (backing up the upper bound under
+        a fixed policy could take it below the optimal value)
     """
     improve, evaluate = _robust_backups(grid, slots, union_span, max_span)
 
-    # Donating the value grids lets XLA write each batch's values in place.
-    @partial(jax.jit, donate_argnums=(0, 1), compiler_options=_COMPILER_OPTIONS)
-    def improve_batch(V, upper, directory, pos, lb, ub, probs):
-        values, actions = improve(lb, ub, probs, V, directory)
-        upper_values, _ = improve(lb, ub, probs, upper, directory)
-        return V.at[pos].set(values), upper.at[pos].set(upper_values), actions
+    # Donating the value grid lets XLA write each batch's values in place.
+    @partial(jax.jit, donate_argnums=(0,), compiler_options=_COMPILER_OPTIONS)
+    def improve_batch(W, directory, pos, lb, ub, probs):
+        values, actions = improve(lb, ub, probs, W, directory)
+        return W.at[pos].set(values), actions
 
     @partial(jax.jit, donate_argnums=(0,), compiler_options=_COMPILER_OPTIONS)
-    def evaluate_batch(V, directory, pos, lb, ub, probs):
-        return V.at[pos].set(evaluate(lb, ub, probs, V, directory))
+    def evaluate_batch(W, directory, pos, lb, ub, probs):
+        return W.at[pos, 0].set(evaluate(lb, ub, probs, W, directory))
 
     return improve_batch, evaluate_batch
 
@@ -145,10 +169,15 @@ def _read(V, pos):
 
 
 @jax.jit
-def _initial_value_and_gap(V, upper, pos_s0):
+def _read_lower(W, pos):
+    return W[pos, 0]
+
+
+@jax.jit
+def _initial_value_and_gap(W, pos_s0):
     """Read the lower bound and gap together for the outer stopping check."""
-    lower = V[pos_s0]
-    return jnp.stack((lower, upper[pos_s0] - lower))
+    lower = W[pos_s0, 0]
+    return jnp.stack((lower, W[pos_s0, 1] - lower))
 
 
 def SVMDP_DP(
@@ -240,41 +269,43 @@ def SVMDP_DP(
     state_batches = [np.sort(states_to_update[i:i + BATCH_SIZE]) for i in range(0, len(states_to_update), BATCH_SIZE)]
     pos_batches = [jnp.asarray(grid.state_pos[sb]) for sb in state_batches]
     pos_update = jnp.asarray(grid.state_pos[states_to_update])
-    upper = V.at[pos_update].set(1.0)  # Goal cells stay 1, unsafe and outside cells stay 0.
+    # Lower bound (column 0) and upper bound (column 1) side by side. The upper bound starts at 1 for the
+    # states to update; goal cells stay 1, unsafe and outside cells stay 0.
+    W = jnp.stack([V, V.at[pos_update].set(1.0)], axis=-1)
+    del V
     pos_s0 = int(grid.state_pos[s0])
     directory = grid.directory
 
     improve_batch, evaluate_batch = _batch_updates(grid, svmdp.slots, svmdp.union_span, svmdp.max_slice)
 
-    def improvement_sweep(V, upper):
+    def improvement_sweep(W):
         '''Back up both bounds over all actions and select the policy from the lower bound.'''
         actions = []
         for sb, pos in zip(state_batches, pos_batches):
-            V, upper, a = improve_batch(V, upper, directory, pos, svmdp.interval_lb[sb],
-                                        svmdp.interval_ub[sb], svmdp.box_probs[sb])
+            W, a = improve_batch(W, directory, pos, svmdp.interval_lb[sb], svmdp.interval_ub[sb], svmdp.box_probs[sb])
             actions.append(a)
         for sb, a in zip(state_batches, jax.device_get(actions)):
             policy[sb] = np.asarray(a, dtype=np.int32)
-        return V, upper
+        return W
 
     logger.info(f'- SVMDP defined (took {time.time() - start_time:.3f}s)')
     start_time = time.time()
 
     satprob = args.satprob
-    Vs = _read(V, pos_update)  # Values of the updated states, for the convergence checks
+    Vs = _read_lower(W, pos_update)  # Lower bounds of the updated states, for the convergence checks
     stop_message = None  # Why the DP stopped; logged after the progress bar is closed
     pbar = tqdm(desc='Iteration', total=None, unit='it', dynamic_ncols=True, leave=True)
     if not policy_iteration:
         # Value iteration
         for iteration in range(max_iterations):
             pbar.update(1)
-            pbar.set_postfix({f'v[{s0}]': f'{float(V[pos_s0]):.8f}', 'v_avg': f'{float(jnp.mean(Vs)):.8f}'})
+            pbar.set_postfix({f'v[{s0}]': f'{float(W[pos_s0, 0]):.8f}', 'v_avg': f'{float(jnp.mean(Vs)):.8f}'})
 
             # Policy evaluation + improvement (later batches see earlier updates)
-            V, upper = improvement_sweep(V, upper)
-            Vs = _read(V, pos_update)
+            W = improvement_sweep(W)
+            Vs = _read_lower(W, pos_update)
 
-            v_s0, gap = _initial_value_and_gap(V, upper, pos_s0).tolist()
+            v_s0, gap = _initial_value_and_gap(W, pos_s0).tolist()
             if v_s0 >= satprob:
                 stop_message = f'Threshold reached: v[{s0}]={v_s0:.8f} >= {satprob} after {iteration + 1} iterations'
                 break
@@ -318,7 +349,7 @@ def SVMDP_DP(
 
             while True:
 
-                v_s0 = float(V[pos_s0])
+                v_s0 = float(W[pos_s0, 0])
                 postfix_dict = {
                     'eval_it': f'{i}',
                     f'v[{s0}]': f'{v_s0:.8f}',
@@ -338,14 +369,14 @@ def SVMDP_DP(
                 # Policy evaluation only (later batches see earlier updates)
                 Vs_old = Vs
                 for pos, (ev_lb, ev_ub, ev_p) in zip(pos_batches, eval_batches):
-                    V = evaluate_batch(V, directory, pos, ev_lb, ev_ub, ev_p)
-                Vs = _read(V, pos_update)
+                    W = evaluate_batch(W, directory, pos, ev_lb, ev_ub, ev_p)
+                Vs = _read_lower(W, pos_update)
 
                 delta = float(jnp.max(jnp.abs(Vs - Vs_old), initial=0.0))
                 if (
                     delta < epsilon
                     or i >= max_eval_it
-                    or (float(V[pos_s0]) >= satprob)
+                    or (float(W[pos_s0, 0]) >= satprob)
                     or (
                         not partial_convergence_reached
                         and i >= min(phase1_initial_it + iteration * phase1_increment_it, phase1_max_it)
@@ -358,10 +389,10 @@ def SVMDP_DP(
             # Policy evaluation + improvement
             Vs_before_improvement = Vs
             if not sat_policy:
-                V, upper = improvement_sweep(V, upper)
-                Vs = _read(V, pos_update)
+                W = improvement_sweep(W)
+                Vs = _read_lower(W, pos_update)
 
-            v_s0, gap = _initial_value_and_gap(V, upper, pos_s0).tolist()
+            v_s0, gap = _initial_value_and_gap(W, pos_s0).tolist()
             if v_s0 >= satprob:
                 stop_message = f'Threshold reached: v[{s0}]={v_s0:.8f} >= {satprob} after {iteration + 1} iterations'
                 break
@@ -383,8 +414,8 @@ def SVMDP_DP(
 
     # Values of the partition states, and of the absorbing state (0)
     values = np.zeros(svmdp.nr_states, dtype=args.floatprecision)
-    values[:-1] = np.asarray(_read(V, jnp.asarray(grid.state_pos)))
-    logger.info('Bounds at s0=%d: lower=%.8f, upper=%.8f', s0, values[s0], float(upper[pos_s0]))
+    values[:-1] = np.asarray(_read_lower(W, jnp.asarray(grid.state_pos)))
+    logger.info('Bounds at s0=%d: lower=%.8f, upper=%.8f', s0, values[s0], float(W[pos_s0, 1]))
 
     # The successor arrays are not used after the DP; release them (they are also left out of checkpoints)
     svmdp.interval_lb = svmdp.interval_ub = svmdp.box_probs = None
