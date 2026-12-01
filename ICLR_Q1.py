@@ -36,7 +36,7 @@ BENCHMARKS = {
 }
 
 # Arguments shared by all runs
-COMMON_ARGS = ["--solver", "jax", "--satprob", 0.99]
+COMMON_ARGS = ["--solver", "jax"]
 
 # To run particular benchmarks, simply change the selection below
 # RUN_BENCHMARKS = ['Quadcopter2D_2agent']

@@ -23,23 +23,23 @@ def run_fixed_SVMDP(args: list[str | int]) -> None:
 if __name__ == "__main__":
 
     # Quadcopter2D for overview figure
-    run_fixed_SVMDP(args = ["--model","Quadcopter2D", "--solver","jax", "--satprob","0.99", "--seed","0", "--algo", "ppo", "--eval_episodes", "100", "--save_checkpoint", "--paper_figures"])
+    run_fixed_SVMDP(args = ["--model","Quadcopter2D", "--solver","jax", "--seed","0", "--algo", "ppo", "--eval_episodes", "100", "--save_checkpoint", "--paper_figures"])
 
     # Figure for in appendix
-    run_fixed_SVMDP(args = ["--model","Quadcopter2D", "--solver","jax", "--satprob","0.99", "--damping","0.1", "--seed","0", "--algo","ppo", "--eval_episodes", "100", "--plot_SA_tube", "--save_checkpoint"])
+    run_fixed_SVMDP(args = ["--model","Quadcopter2D", "--solver","jax", "--damping","0.1", "--seed","0", "--algo","ppo", "--eval_episodes", "100", "--plot_SA_tube", "--save_checkpoint"])
 
     ### TRAJECTORY PLOTS ###
     # Quadcopter3D
-    run_fixed_SVMDP(args = ["--model","Quadcopter3D", "--solver","jax", "--satprob","0.99", "--seed","0", "--algo","ppo", "--load_checkpoint", "output/plots_for_paper/2026-09-23_14-58-07_Quadcopter3D/checkpoint.pkl"])
+    run_fixed_SVMDP(args = ["--model","Quadcopter3D", "--solver","jax", "--seed","0", "--algo","ppo", "--load_checkpoint", "output/plots_for_paper/2026-09-23_14-58-07_Quadcopter3D/checkpoint.pkl"])
     # Cartpole
-    run_fixed_SVMDP(args = ["--model","CartPole", "--solver","jax", "--satprob","0.99", "--seed","0", "--algo","ppo", "--save_checkpoint", "--paper_figures"])
+    run_fixed_SVMDP(args = ["--model","CartPole", "--solver","jax", "--seed","0", "--algo","ppo", "--save_checkpoint", "--paper_figures"])
     # Quadcopter2D
-    run_fixed_SVMDP(args = ["--model","Quadcopter2D", "--solver","jax", "--satprob","0.99", "--seed","0", "--algo","ppo", "--save_checkpoint", "--paper_figures"])
+    run_fixed_SVMDP(args = ["--model","Quadcopter2D", "--solver","jax", "--seed","0", "--algo","ppo", "--save_checkpoint", "--paper_figures"])
     # Dubins4D
-    run_fixed_SVMDP(args = ["--model","Dubins4D", "--solver","jax", "--satprob","0.99", "--seed","0", "--algo","sac", "--save_checkpoint", "--paper_figures"])
+    run_fixed_SVMDP(args = ["--model","Dubins4D", "--solver","jax", "--seed","0", "--algo","sac", "--save_checkpoint", "--paper_figures"])
     # Quadcopter2D_battery
-    run_fixed_SVMDP(args = ["--model","Quadcopter2D_battery", "--solver","jax", "--satprob","0.99", "--seed","0", "--algo","ppo", "--save_checkpoint", "--paper_figures"])
+    run_fixed_SVMDP(args = ["--model","Quadcopter2D_battery", "--solver","jax", "--seed","0", "--algo","ppo", "--save_checkpoint", "--paper_figures"])
     # MountainCar
-    run_fixed_SVMDP(args = ["--model","MountainCar", "--solver","jax", "--satprob","0.99", "--seed","0", "--algo","ppo", "--save_checkpoint", "--paper_figures"])
+    run_fixed_SVMDP(args = ["--model","MountainCar", "--solver","jax", "--seed","0", "--algo","ppo", "--save_checkpoint", "--paper_figures"])
     # Pendulum
-    run_fixed_SVMDP(args = ["--model","Pendulum", "--solver","jax", "--satprob","0.99", "--seed","0", "--algo","ppo", "--save_checkpoint", "--paper_figures"])
+    run_fixed_SVMDP(args = ["--model","Pendulum", "--solver","jax", "--seed","0", "--algo","ppo", "--save_checkpoint", "--paper_figures"])
