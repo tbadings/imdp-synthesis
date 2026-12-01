@@ -20,7 +20,7 @@ def run_fixed_SVMDP(args: list[str | int]) -> None:
 
 # Every benchmark of the experiment: the model-specific arguments, and whether the dense (no RL) baseline is run
 BENCHMARKS = {
-    # 'MountainCar':      {'args': ["--model", "MountainCar"], 'dense': True},
+    'MountainCar':      {'args': ["--model", "MountainCar"], 'dense': True},
     # 'Pendulum':         {'args': ["--model", "Pendulum"], 'dense': True},
     # 'CartPole':         {'args': ["--model", "CartPole"], 'dense': False},
     # 'CartPole_hard':    {'args': ["--model", "CartPole_hard"], 'dense': False},

@@ -219,6 +219,7 @@ def RVI_JAX(
     
     logger.info(f'- IMDP defined (took {time.time() - start_time:.3f}s); start robust dynamic programming...')
 
+    stop_message = None  # Why the DP stopped; logged after the progress bar is closed
     pbar = tqdm(desc='Iteration', total=None, unit='it', dynamic_ncols=True, leave=True)
 
     if RND_SWEEPS:
@@ -254,12 +255,12 @@ def RVI_JAX(
                 policy[state_batch] = np.asarray(policy_batch, dtype=np.int32)
 
             if s0 is not None and satprob is not None and float(V[s0]) >= satprob:
-                pbar.write(f'Threshold reached: v[{s0}]={float(V[s0]):.6f} >= {satprob} after {iteration + 1} iterations')
+                stop_message = f'Threshold reached: v[{s0}]={float(V[s0]):.6f} >= {satprob} after {iteration + 1} iterations'
                 break
             
             # Check convergence
             if np.max(np.abs(V - V_old)) < epsilon:
-                pbar.write(f'Converged after {iteration + 1} iterations')
+                stop_message = f'Converged after {iteration + 1} iterations'
                 break
 
     else:
@@ -347,23 +348,29 @@ def RVI_JAX(
                     # print(f'- Policy improvement batch took: {time.time() - t:.6f} sec')
 
             if s0 is not None and satprob is not None and float(V[s0]) >= satprob:
-                pbar.write(f'Threshold reached: v[{s0}]={float(V[s0]):.6f} >= {satprob} after {iteration + 1} iterations')
+                stop_message = f'Threshold reached: v[{s0}]={float(V[s0]):.6f} >= {satprob} after {iteration + 1} iterations'
                 break
 
             # Check convergence: improvement step is monotone, so max gain suffices
             # TODO: Better validate the convergence criterion based on max gain (rather than checking if the policy is unchanged; which is less stable in case of multiple optimal policies)
             if np.max(V - V_before_improvement) < epsilon:
                 if partial_convergence_reached:
-                    pbar.write(f'Converged after {iteration + 1} iterations')
+                    stop_message = f'Converged after {iteration + 1} iterations'
                     break
                 else:
-                    pbar.write(
-                        f'Partial convergence after {iteration + 1} iterations. '
-                        'Decrease epsilon to refine values...'
-                    )
+                    # Clear the progress bar while logging, so the message gets a line of its own
+                    pbar.clear()
+                    logger.info('Partial convergence after %d iterations. Decrease epsilon to refine values...',
+                                iteration + 1)
+                    pbar.refresh()
                     partial_convergence_reached = True
 
     pbar.close()
+    if stop_message is not None:
+        logger.info(stop_message)
+    else:
+        logger.warning('Stopped at max_iterations=%d before reaching satprob=%s or convergence (epsilon=%s)',
+                       max_iterations, satprob, epsilon)
 
     # Extract policy inputs from policy
     policy_labels = np.full_like(policy, fill_value=-1)

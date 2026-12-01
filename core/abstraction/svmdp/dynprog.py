@@ -262,6 +262,7 @@ def SVMDP_DP(
 
     satprob = args.satprob
     Vs = _read(V, pos_update)  # Values of the updated states, for the convergence checks
+    stop_message = None  # Why the DP stopped; logged after the progress bar is closed
     pbar = tqdm(desc='Iteration', total=None, unit='it', dynamic_ncols=True, leave=True)
     if not policy_iteration:
         # Value iteration
@@ -275,12 +276,12 @@ def SVMDP_DP(
 
             v_s0, gap = _initial_value_and_gap(V, upper, pos_s0).tolist()
             if v_s0 >= satprob:
-                pbar.write(f'Threshold reached: v[{s0}]={v_s0:.8f} >= {satprob} after {iteration + 1} iterations')
+                stop_message = f'Threshold reached: v[{s0}]={v_s0:.8f} >= {satprob} after {iteration + 1} iterations'
                 break
 
             # Check convergence
             if gap < epsilon:
-                pbar.write(f'Converged after {iteration + 1} iterations')
+                stop_message = f'Converged after {iteration + 1} iterations (gap at s0: {gap:.2e} < epsilon={epsilon})'
                 break
 
     else:
@@ -362,11 +363,11 @@ def SVMDP_DP(
 
             v_s0, gap = _initial_value_and_gap(V, upper, pos_s0).tolist()
             if v_s0 >= satprob:
-                pbar.write(f'Threshold reached: v[{s0}]={v_s0:.8f} >= {satprob} after {iteration + 1} iterations')
+                stop_message = f'Threshold reached: v[{s0}]={v_s0:.8f} >= {satprob} after {iteration + 1} iterations'
                 break
 
             if gap < epsilon:
-                pbar.write(f'Converged after {iteration + 1} iterations')
+                stop_message = f'Converged after {iteration + 1} iterations (gap at s0: {gap:.2e} < epsilon={epsilon})'
                 break
 
             # A small improvement relaxes the cap on inner policy-evaluation sweeps.
@@ -374,6 +375,11 @@ def SVMDP_DP(
                 partial_convergence_reached = float(jnp.max(Vs - Vs_before_improvement, initial=0.0)) < epsilon
 
     pbar.close()
+    if stop_message is not None:
+        logger.info(stop_message)
+    else:
+        logger.warning('Stopped at max_iterations=%d before reaching satprob=%s or a gap below epsilon=%s',
+                       max_iterations, satprob, epsilon)
 
     # Values of the partition states, and of the absorbing state (0)
     values = np.zeros(svmdp.nr_states, dtype=args.floatprecision)
