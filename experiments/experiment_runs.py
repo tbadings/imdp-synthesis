@@ -2,9 +2,10 @@
 Running the runs of an experiment script (experiments/ICLR_*.py), each a call of Main_SVMDP.py, and reading their results.
 
 A script builds its list of runs, each a (label, arguments) pair, and passes it to `run_queue`, which runs them in turn
-under a header "=== Run i/N: label ===". A run that fails (e.g., killed for running out of memory) is reported, and
-the script carries on with the next run. At the end, the failed runs are listed and the script exits with code 1 if
-there are any, so that ICLR_all.py marks the script as failed.
+under a header "=== Run i/N: label ===". A run that fails (e.g., killed for running out of memory, or for running
+longer than the timeout: 5 hours, unless the script passes another as the second argument of `run_queue`) is reported,
+and the script carries on with the next run. At the end, the failed runs are listed and the script exits with code 1
+if there are any, so that ICLR_all.py marks the script as failed.
 
 `python experiments/ICLR_<...>.py --list` prints the runs of a script without running them.
 
@@ -13,8 +14,11 @@ for a list of arguments, and `load_benchmark` the benchmark they define.
 """
 
 import csv
+import os
+import signal
 import subprocess
 import sys
+from contextlib import suppress
 from functools import lru_cache
 from pathlib import Path
 
@@ -74,10 +78,33 @@ def _command(args: list) -> str:
     return " ".join(str(arg) for arg in args)
 
 
-def run_queue(runs: list[tuple[str, list]]) -> None:
+def _run(args: list, timeout: float | None) -> int | None:
+    """
+    Run Main_SVMDP.py from the repository root with these arguments; return its exit code, or None if it ran for longer
+    than `timeout` seconds (None: no limit) and was killed.
+    """
+    # In a session of its own, so that a kill also reaches the processes the run starts (the plotting of Quadcopter3D
+    # uses multiprocessing)
+    process = subprocess.Popen([sys.executable, str(ROOT / "Main_SVMDP.py"), *(str(arg) for arg in args)],
+                               cwd=ROOT, start_new_session=True)
+    try:
+        return process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None
+    finally:
+        # Still running after a timeout, or after Ctrl-C (which does not reach the run, being in a session of its own)
+        if process.poll() is None:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+
+
+def run_queue(runs: list[tuple[str, list]], timeout: float | None = 5 * 3600) -> None:
     """
     Run Main_SVMDP.py from the repository root with the arguments of each (label, arguments) pair in turn, then list
-    the failed runs and exit with code 1 if there are any. With --list as the script's argument, only print the runs.
+    the failed runs and exit with code 1 if there are any. A run that takes longer than `timeout` seconds (wall-clock,
+    including JIT compilation; default 5 hours; None: no limit) is killed and counts as failed. With --list as the
+    script's argument, only print the runs.
     """
     options = sys.argv[1:]
     if options == ["--list"]:
@@ -90,9 +117,11 @@ def run_queue(runs: list[tuple[str, list]]) -> None:
     failed = []
     for i, (label, args) in enumerate(runs, 1):
         print(f"\n=== Run {i}/{len(runs)}: {label} ===", flush=True)
-        code = subprocess.run([sys.executable, str(ROOT / "Main_SVMDP.py"), *(str(arg) for arg in args)],
-                              cwd=ROOT).returncode
-        if code != 0:
+        code = _run(args, timeout)
+        if code is None:
+            print(f"!! Run {i}/{len(runs)} timed out after {timeout} s: {label}", file=sys.stderr, flush=True)
+            failed.append(f"Run {i}/{len(runs)}, timed out after {timeout} s: {label}\n      {_command(args)}")
+        elif code != 0:
             # Negative code = killed by a signal (-9 is typical for an OS out-of-memory kill)
             print(f"!! Run {i}/{len(runs)} failed (exit code {code}): {label}", file=sys.stderr, flush=True)
             failed.append(f"Run {i}/{len(runs)}, exit code {code}: {label}\n      {_command(args)}")

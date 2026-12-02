@@ -44,6 +44,9 @@ def parse_arguments(argv=None):
                         help="Lower bound on the satisfaction probability to synthesize a policy for (if <1, then the policy synthesis is terminated once the bound is met).")
     parser.add_argument('--epsilon', type=_probability, default=1e-4,
                         help="Initial-state gap tolerance for unbounded-horizon SVMDP synthesis (default 1e-6).")
+    parser.add_argument('--dp_max_iterations', type=_positive_int, default=10000,
+                        help="Maximum number of iterations of unbounded-horizon SVMDP synthesis (policy or value "
+                             "iteration); it stops there even if the gap at the initial state is above --epsilon.")
     parser.add_argument('--horizon', type=_positive_int, default=None,
                         help="Finite horizon (number of steps) of the specification. Overrides the benchmark's "
                              "`horizon`; if neither is set, the horizon is unbounded. Safety specifications "

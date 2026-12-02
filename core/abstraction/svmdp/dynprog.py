@@ -312,7 +312,8 @@ def SVMDP_DP(
         # Value iteration
         for iteration in range(max_iterations):
             pbar.update(1)
-            pbar.set_postfix({v_s0_name: f'{float(_initial_value(W, pos_s0)):.8f}', 'v_avg': f'{float(jnp.mean(Vs)):.8f}'})
+            v_s0, gap = _initial_value_and_gap(W, pos_s0).tolist()
+            pbar.set_postfix({v_s0_name: f'{v_s0:.8f}', 'v_avg': f'{float(jnp.mean(Vs)):.8f}', 'gap': f'{gap:.8f}'})
 
             # Policy evaluation + improvement (later batches see earlier updates)
             W = improvement_sweep(W)
@@ -331,7 +332,6 @@ def SVMDP_DP(
     else:
         partial_convergence_reached = False
         sat_policy = False
-        delta = float('inf')
 
         # eval_batches holds the policy-selected successor inputs per batch; eval_policy_state[s] records which
         # action is currently reflected for state s, so only the rows whose policy changed are re-gathered.
@@ -362,12 +362,13 @@ def SVMDP_DP(
 
             while True:
 
-                v_s0 = float(_initial_value(W, pos_s0))
+                # The gap (upper minus lower bound at s0) is what the DP stops on
+                v_s0, gap = _initial_value_and_gap(W, pos_s0).tolist()
                 postfix_dict = {
                     'eval_it': f'{i}',
                     v_s0_name: f'{v_s0:.8f}',
                     'v_avg': f'{float(jnp.mean(Vs)):.8f}',
-                    'max(v-v_old)': f'{delta:.8f}',
+                    'gap': f'{gap:.8f}',
                 }
 
                 # Check if policy is above the preset threshold quality

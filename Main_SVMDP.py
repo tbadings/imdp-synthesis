@@ -170,7 +170,7 @@ if __name__ == '__main__':
                     args=args,
                     svmdp=svmdp,
                     s0=svmdp.s_init,
-                    max_iterations=10000,
+                    max_iterations=args.dp_max_iterations,
                     epsilon=args.epsilon,
                     sweep_priority=sweep_priority,
                     BATCH_SIZE=args.dp_batch_size,

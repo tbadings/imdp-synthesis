@@ -46,10 +46,13 @@ BENCHMARKS = {
     },
 }
 
+# Maximum number of DP iterations of the synthesis (--dp_max_iterations; default 10000)
+DP_MAX_ITERATIONS = 100
+
 # Folder of the runs' output folders, relative to the repository root
 OUTPUT_ROOT = "experiments/RRT"
 # Arguments shared by all runs
-COMMON_ARGS = ["--solver", "jax", "--output_root", OUTPUT_ROOT, "--rrt",
+COMMON_ARGS = ["--solver", "jax", "--output_root", OUTPUT_ROOT, "--rrt", "--dp_max_iterations", DP_MAX_ITERATIONS,
                *(arg for name, value in RRT_SETTINGS.items()
                  for arg in (f"--{name}", *(value if isinstance(value, list) else [value])))]
 
@@ -136,8 +139,10 @@ def _cells(runs: list[dict], decimals: int) -> list[str]:
 
 
 def _is_experiment_run(run: dict, defaults) -> bool:
-    """Whether an RRT run has the settings of this experiment (RRT_SETTINGS; everything else default)."""
-    return all(run[name] == str(value) for name, value in RRT_SETTINGS.items()) and all(
+    """Whether an RRT run has the settings of this experiment (RRT_SETTINGS, DP_MAX_ITERATIONS; everything else
+    default). Runs from before --dp_max_iterations existed ran up to 10000 iterations, so they do not count."""
+    return all(run[name] == str(value) for name, value in RRT_SETTINGS.items()) and run.get(
+        "dp_max_iterations") == str(DP_MAX_ITERATIONS) and all(
         run[name] == str(getattr(defaults, name)) for name in ("satprob", "epsilon", "noise_distr", "damping",
                                                                "model_version"))
 
