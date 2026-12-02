@@ -1,6 +1,7 @@
 """
 Experiment Q2: PPO on Dubins3D and Quadcopter2D for every combination of the state inflation beta of the tube around the
-rollouts (--inflation_rate) and the number of active actions per state kappa (--RL_actions_per_state).
+rollouts (--inflation_rate) and the number of active actions per state kappa (--RL_actions_per_state), over the seeds
+in SEEDS.
 
 `python experiments/ICLR_Q2.py` runs the experiment (logs in experiments/Q2); `python experiments/ICLR_Q2.py --table
 [LOG_DIR]` only writes the table of the paper (tab:ablation_stacked, to tables_Q2/ablation.tex) from the run summaries
@@ -9,8 +10,10 @@ in LOG_DIR (default experiments/Q2).
 
 import ast
 import sys
-from decimal import ROUND_HALF_UP, Decimal
+from collections import defaultdict
+from decimal import ROUND_FLOOR, Decimal
 from pathlib import Path
+from statistics import mean
 
 from experiment_runs import ROOT, load_benchmark, read_runs, run_queue
 
@@ -22,11 +25,13 @@ BENCHMARKS = {
 }
 # Numbers of active actions per state kappa of the runs of each benchmark
 ACTIVE_ACTIONS = [1, 4, 9, 16, 25]
+# Seeds of the runs of every beta and kappa; the table gives the mean bound over them
+SEEDS = range(5)
 
 # Folder of the runs' output folders, relative to the repository root
 OUTPUT_ROOT = "experiments/Q2"
 # Arguments shared by all runs
-COMMON_ARGS = ["--solver", "jax", "--seed", "0", "--algo", "ppo", "--no-mc_simulations", "--output_root", OUTPUT_ROOT]
+COMMON_ARGS = ["--solver", "jax", "--algo", "ppo", "--no-mc_simulations", "--output_root", OUTPUT_ROOT]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -44,13 +49,16 @@ HEADER = r"""\begin{table}[t!]
 \setlength{\aboverulesep}{0.35ex}
 \setlength{\belowrulesep}{0.45ex}
 \centering
-\caption{Reach-avoid probability $\satprob^\star_{s_0}$ across varying state-inflation parameters ($\beta$) and numbers of active actions per state ($\kappa = |\A(s)|$). Highlighted values denote the values used in \cref{tab:main_results}.}
+\caption{Reach-avoid probability $\satprob^\star_{s_0}$ (average over NUM_SEEDS seeds, rounded down) across varying state-inflation parameters ($\beta$) and numbers of active actions per state ($\kappa = |\A(s)|$). Highlighted values denote the values used in \cref{tab:main_results}.}
 \label{tab:ablation_stacked}"""
 
 
-def _percentage(value: float) -> str:
-    """Two decimals, rounded half up as in the other tables."""
-    return f"${(Decimal(value) * 100).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)}\\%$"
+def _probability(value: float) -> str:
+    """
+    A probability with three decimals, rounded down (0.9996 -> $0.999$), so a lower bound is never shown higher than it
+    is; as in Table 1 (ICLR_Q1.py).
+    """
+    return f"${Decimal(value).quantize(Decimal('0.001'), rounding=ROUND_FLOOR)}$"
 
 
 def _highlight(text: str, highlighted: bool) -> str:
@@ -64,11 +72,11 @@ def _defaults(model: str) -> tuple[tuple, int]:
 
 
 def _monotonicity_violations(cells: dict) -> list[str]:
-    """Neighbouring cells where the probability drops for a larger beta or kappa, which the paper rules out
-    (thm:sparse-monotonicity), up to the solver tolerance."""
+    """Neighbouring cells of the same seed where the probability drops for a larger beta or kappa, which the paper rules
+    out (thm:sparse-monotonicity), up to the solver tolerance."""
     violations = []
-    for model, benchmark in BENCHMARKS.items():
-        grid = [[cells.get((model, beta, kappa)) for kappa in ACTIVE_ACTIONS] for beta in benchmark["inflation_rates"]]
+    for (model, benchmark), seed in ((item, seed) for item in BENCHMARKS.items() for seed in SEEDS):
+        grid = [[cells[model, beta, kappa].get(seed) for kappa in ACTIVE_ACTIONS] for beta in benchmark["inflation_rates"]]
         for i, row in enumerate(grid):
             for j, run in enumerate(row):
                 larger = ([grid[i + 1][j]] if i + 1 < len(grid) else []) + ([row[j + 1]] if j + 1 < len(row) else [])
@@ -80,30 +88,32 @@ def _monotonicity_violations(cells: dict) -> list[str]:
 def write_table(log_dir: Path = LOG_DIR, out_path: Path = TABLE) -> str:
     """
     Write the table of the paper (tab:ablation_stacked) from the runs in `log_dir`, formatted as in the paper, and return
-    it: per benchmark a panel with the bound of the PPO run (seed 0) for each beta (rows) and kappa (columns).
+    it: per benchmark a panel with the mean bound of the PPO runs over the seeds for each beta (rows) and kappa
+    (columns).
 
     Runs are identified by the arguments in their summaries; if a configuration was run more than once, the most recent
     run is used. Runs with early termination of robust policy iteration (--satprob below 1) are not used, as the paper
-    states that it is off in this experiment. Missing runs are reported, and give dashes. A warning lists the cells where
+    states that it is off in this experiment. Missing runs are reported; a cell without runs gives a dash, and one with
+    runs for only some of the seeds the mean over those. A warning lists the cells where
     the bound decreases for a larger beta or kappa, which the monotonicity result of the paper rules out.
     """
-    cells, other = {}, []  # cells[model, beta, kappa] = run
+    cells, other = defaultdict(dict), []  # cells[model, beta, kappa][seed] = run
     for run in read_runs(log_dir):
         beta = tuple(ast.literal_eval(run["inflation_rate"])) if run["inflation_rate"] else None
         kappa = int(run["RL_actions_per_state"]) if run["RL_actions_per_state"] else None
         benchmark = BENCHMARKS.get(run["model"])
         if (benchmark is None or beta not in benchmark["inflation_rates"] or kappa not in ACTIVE_ACTIONS
-                or run["dense"] == "True" or run["rl_algo"] != "ppo" or run["seed"] != "0" or float(run["satprob"]) < 1):
+                or run["dense"] == "True" or run["rl_algo"] != "ppo" or int(run["seed"]) not in SEEDS or float(run["satprob"]) < 1):
             other.append(run["run"])
             continue
-        cells[run["model"], beta, kappa] = run
+        cells[run["model"], beta, kappa][int(run["seed"])] = run
 
     # The row labels (beta) of all panels, padded to the same width in the source, as in the paper
     labels = {(model, beta): _highlight("$(" + ",".join(map(str, beta)) + ")$", beta == _defaults(model)[0])
               for model, benchmark in BENCHMARKS.items() for beta in benchmark["inflation_rates"]}
     label_width = max(map(len, labels.values()))
 
-    lines, missing = [HEADER], []
+    lines, missing = [HEADER.replace("NUM_SEEDS", str(len(SEEDS)))], []
     for index, (model, benchmark) in enumerate(BENCHMARKS.items()):
         bench = load_benchmark("--model", model)
         best_kappa = _defaults(model)[1]
@@ -126,10 +136,11 @@ def write_table(log_dir: Path = LOG_DIR, out_path: Path = TABLE) -> str:
         for beta in betas:
             row = []
             for kappa in ACTIVE_ACTIONS:
-                run = cells.get((model, beta, kappa))
-                if run is None:
-                    missing.append(f"{model} beta={beta} kappa={kappa}")
-                row.append(r"\text{--}" if run is None else _percentage(float(run["optimal_value"])))
+                runs = cells[model, beta, kappa]
+                if sorted(runs) != list(SEEDS):
+                    missing.append(f"{model} beta={beta} kappa={kappa} (seeds {sorted(runs)})")
+                row.append(_probability(mean(float(run["optimal_value"]) for run in runs.values())) if runs
+                           else r"\text{--}")
             rows.append(row)
         # Align the columns in the source, as in the paper (the last column is not padded)
         widths = [max(len(row[col]) for row in rows) for col in range(columns - 1)] + [0]
@@ -147,7 +158,8 @@ def write_table(log_dir: Path = LOG_DIR, out_path: Path = TABLE) -> str:
     if other:
         print(f"Runs not in the table (ignored): {other}")
     if missing:
-        print(f"!! No run for {len(missing)} cell(s): {', '.join(missing)}", file=sys.stderr)
+        print(f"!! Runs for only some of the seeds {list(SEEDS)} in {len(missing)} cell(s): {', '.join(missing)}",
+              file=sys.stderr)
     violations = _monotonicity_violations(cells)
     if violations:
         print(f"!! Reach-avoid probability decreases for a larger beta or kappa: {violations}", file=sys.stderr)
@@ -160,7 +172,7 @@ if __name__ == "__main__":
         write_table(*(Path(p) for p in sys.argv[sys.argv.index("--table") + 1:][:1]))
         sys.exit(0)
 
-    run_queue([(f"{model} (inflation rate {' '.join(map(str, inf))}, {act} actions per state)",
-                ["--model", model, *COMMON_ARGS, "--inflation_rate", *inf, "--RL_actions_per_state", act])
+    run_queue([(f"{model} (inflation rate {' '.join(map(str, inf))}, {act} actions per state, seed {seed})",
+                ["--model", model, *COMMON_ARGS, "--seed", seed, "--inflation_rate", *inf, "--RL_actions_per_state", act])
                for model, benchmark in BENCHMARKS.items()
-               for inf in benchmark["inflation_rates"] for act in ACTIVE_ACTIONS])
+               for inf in benchmark["inflation_rates"] for act in ACTIVE_ACTIONS for seed in SEEDS])

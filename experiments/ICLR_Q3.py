@@ -14,9 +14,9 @@ runtimes and bounds of the certificates are the ones Badings et al. report.
 """
 
 import csv
-import math
 import sys
 from collections import defaultdict
+from decimal import ROUND_FLOOR, Decimal
 from functools import lru_cache
 from pathlib import Path
 from statistics import mean, median, stdev
@@ -81,9 +81,12 @@ def load_Q3_results(log_dir: Path = LOG_DIR) -> dict:
     return results
 
 
-def _floor(value: float, decimals: int = 3) -> str:
-    """The value rounded down to the given number of decimals."""
-    return f"{math.floor(value * 10 ** decimals + 1e-9) / 10 ** decimals:.{decimals}f}"
+def _floor(value: float) -> str:
+    """
+    A probability with three decimals, rounded down (0.9996 -> 0.999), so a lower bound is never shown higher than it
+    is; as in Table 1 (ICLR_Q1.py).
+    """
+    return str(Decimal(value).quantize(Decimal("0.001"), rounding=ROUND_FLOOR))
 
 
 def _runtime(values: list[float]) -> str:
@@ -125,17 +128,19 @@ def write_table(log_dir: Path = LOG_DIR, out_path: Path = TABLE, algo: str = "pp
         r"    r",
         r"}",
         r"\toprule",
-        r"\multirow{2}{*}{\textbf{Benchmark}}",
-        r"& \multirow{2}{*}{$d$}",
-        r"& \multirow{2}{*}{$m$}",
+        r"\multirow{3}{*}{\textbf{Benchmark}}",
+        r"& \multirow{3}{*}{$d$}",
+        r"& \multirow{3}{*}{$m$}",
         rf"& \multicolumn{{4}}{{c}}{{\textbf{{Ours ({algo.upper()})}}}}",
         r"& \multicolumn{2}{c}{\textbf{Certificates}~\citep{DBLP:conf/cav/BadingsKJJ25}} \\",
         r"\cmidrule(lr){4-7} \cmidrule(lr){8-9}",
         r"& & &",
         r"{\text{Runtime + st.dev. (s)}}",
-        r"& \multicolumn{3}{c}{Bound $\satprob^\star_{s_0}$ (min / median / max)}",
+        r"& \multicolumn{3}{c}{Bound $\satprob^\star_{s_0}$}",
         r"& {\text{Runtime + st.dev. (s)}}",
         r"& Bound $\satprob^\star_{s_0}$ \\",
+        r"\cmidrule(lr){5-7}",
+        r"& & & & Min & Median & Max & & \\",
         r"\midrule",
         *rows,
         r"\bottomrule",

@@ -14,9 +14,9 @@ here. Any RL option can still be overridden for all runs by adding e.g. "--total
 import math
 import sys
 from collections import defaultdict
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from pathlib import Path
-from statistics import mean
+from statistics import mean, median
 
 from experiment_runs import ROOT, load_benchmark, options, read_runs, run_queue
 
@@ -30,11 +30,11 @@ BENCHMARKS = {
     'Dubins4D':                 {'args': ["--model", "Dubins4D"], 'dense': False},
     'Quadcopter2D':             {'args': ["--model", "Quadcopter2D"], 'dense': True},
     'Quadcopter2D_damping':     {'args': ["--model", "Quadcopter2D", "--damping", 0.1], 'dense': True},
-    'Quadcopter2D_2agent':      {'args': ["--model", "Quadcopter2D_2agent", "--compress_frs"], 'dense': False},
     'Quadcopter3D':             {'args': ["--model", "Quadcopter3D"], 'dense': False},
     'Quadcopter3D_small':       {'args': ["--model", "Quadcopter3D_small"], 'dense': False},
     'Quadcopter2D_battery':     {'args': ["--model", "Quadcopter2D_battery", "--damping", 0.1], 'dense': True},
-    'Quadcopter3D_battery':     {'args': ["--model", "Quadcopter3D_battery", "--damping", 0], 'dense': False},
+    'Quadcopter3D_battery':     {'args': ["--model", "Quadcopter3D_battery", "--damping", 0, "--compress_frs"], 'dense': False},
+    'Quadcopter2D_2agent':      {'args': ["--model", "Quadcopter2D_2agent", "--compress_frs"], 'dense': False},
 }
 
 # Folder of the runs' output folders, relative to the repository root
@@ -47,7 +47,7 @@ COMMON_ARGS = ["--solver", "jax", "--output_root", OUTPUT_ROOT]
 RUN_BENCHMARKS = list(BENCHMARKS)
 
 RUN_DENSE = True           # Also run the dense baseline (once, seed 0) for benchmarks that have one
-ALGOS = ['ppo', 'sac']             # Any of 'ppo', 'sac'
+ALGOS = ['sac', 'ppo']             # Any of 'ppo', 'sac'
 SEEDS = range(5)                 # E.g. range(5)
 EXTRA_ARGS = []             # Appended to every run, e.g. ["--total_timesteps", 1000]
 
@@ -93,14 +93,14 @@ HEADER = r"""\begin{table*}[t!]
 \setlength{\aboverulesep}{0.35ex} % default: 0.4ex
 \setlength{\belowrulesep}{0.45ex} % default: 0.65ex
 \centering
-\caption{State-action dimensions $(d,m)$, abstraction sizes, runtimes (split into RL training, abstraction construction, and robust policy iteration; RPI), and reach-avoid probabilities (avg. over NUM_SEEDS seeds).}
+\caption{State-action dimensions $(d,m)$, abstraction sizes, runtimes (split into RL training, abstraction construction, and robust policy iteration; RPI), and reach-avoid probabilities. Sizes and runtimes are averages over NUM_SEEDS seeds; the reach-avoid probabilities are the minimum, median, and maximum over the seeds, rounded down.}
 \label{tab:main_results}
 \resizebox{\textwidth}{!}{%
-\begin{tabular}{llll rrr rrrr r}
+\begin{tabular}{llll rrr rrrr rrr}
 \toprule
-\multirow{2}{*}{\textbf{Benchmark}} & \multirow{2}{*}{$d$} & \multirow{2}{*}{$m$} & \multirow{2}{*}{\textbf{Method}} & \multicolumn{3}{c}{\textbf{Abstraction size}} & \multicolumn{4}{c}{\textbf{Runtime} (seconds)} & \textbf{Reach-avoid prob.} \\
-\cmidrule(lr){5-7} \cmidrule(lr){8-11} \cmidrule(lr){12-12}
-& & & & $|\S|$ & $|\A(s)|$ & $|\S| \cdot |\A(s)|$ & RL & Abstraction & RPI & Total & $\satprob^\star_{s_0}$ \\
+\multirow{2}{*}{\textbf{Benchmark}} & \multirow{2}{*}{$d$} & \multirow{2}{*}{$m$} & \multirow{2}{*}{\textbf{Method}} & \multicolumn{3}{c}{\textbf{Abstraction size}} & \multicolumn{4}{c}{\textbf{Runtime} (seconds)} & \multicolumn{3}{c}{\textbf{Reach-avoid prob.} $\satprob^\star_{s_0}$} \\
+\cmidrule(lr){5-7} \cmidrule(lr){8-11} \cmidrule(lr){12-14}
+& & & & $|\S|$ & $|\A(s)|$ & $|\S| \cdot |\A(s)|$ & RL & Abstraction & RPI & Total & Min & Median & Max \\
 \midrule"""
 
 FOOTER = r"""\bottomrule
@@ -146,6 +146,14 @@ def percentage(value) -> str:
     return f"${one_decimal(Decimal(value) * 100)}\\%$"
 
 
+def probability(value) -> str:
+    """
+    A probability with three decimals, rounded down (0.9996 -> $0.999$), so a lower bound is never shown higher than it
+    is.
+    """
+    return f"${Decimal(value).quantize(Decimal('0.001'), rounding=ROUND_FLOOR)}$"
+
+
 def _metrics(run: dict) -> dict:
     """The metrics of a run in Table 1 as numbers (RL time 0 for a dense run)."""
     return {"states": int(run["abstraction_states"]), "actions": int(run["abstraction_actions"]),
@@ -154,17 +162,26 @@ def _metrics(run: dict) -> dict:
             "prob": float(run["optimal_value"])}
 
 
+def _single(cell: str) -> str:
+    """A cell that spans the three probability columns (min, median, max), for a row of a single run."""
+    return rf"\multicolumn{{3}}{{c}}{{{cell}}}"
+
+
+# Cells of a row without runs: 7 columns before the probabilities, and the probability columns
+NO_RUNS = [DASH] * 7 + [_single(DASH)]
+
+
 def _dense_cells(run: dict) -> list[str]:
     r = _metrics(run)
     return [scientific(r["states"]), str(r["actions"]), scientific(r["choices"]), DASH, seconds(r["time_abstraction"]),
-            seconds(r["time_rpi"]), seconds(r["time_abstraction"] + r["time_rpi"]), percentage(r["prob"])]
+            seconds(r["time_rpi"]), seconds(r["time_abstraction"] + r["time_rpi"]), _single(probability(r["prob"]))]
 
 
 def _oom_cells(name: str) -> list[str]:
     """A dense baseline that is not run as it runs out of memory: the size of the full abstraction."""
     bench = load_benchmark(*BENCHMARKS[name]['args'])
     cells, actions = math.prod(bench.state_grid), math.prod(bench.input_grid)
-    return [scientific(cells), str(actions), scientific(cells * actions), DASH, r"\texttt{OOM}", DASH, DASH, DASH]
+    return [scientific(cells), str(actions), scientific(cells * actions), DASH, r"\texttt{OOM}", DASH, DASH, _single(DASH)]
 
 
 def _ours_cells(runs: list[dict]) -> list[str]:
@@ -175,7 +192,7 @@ def _ours_cells(runs: list[dict]) -> list[str]:
             scientific(mean(r["choices"] for r in rs)), seconds(mean(r["time_rl"] for r in rs)),
             seconds(mean(r["time_abstraction"] for r in rs)), seconds(mean(r["time_rpi"] for r in rs)),
             seconds(mean(r["time_rl"] + r["time_abstraction"] + r["time_rpi"] for r in rs)),
-            percentage(mean(r["prob"] for r in rs))]
+            *(probability(f([r["prob"] for r in rs])) for f in (min, median, max))]
 
 
 def write_table(log_dir: Path = LOG_DIR, out_path: Path = TABLE) -> str:
@@ -183,9 +200,10 @@ def write_table(log_dir: Path = LOG_DIR, out_path: Path = TABLE) -> str:
     Write Table 1 of the paper (tab:main_results) from the runs in `log_dir`, formatted as in the paper, and return it.
 
     Per benchmark, the dense row is its dense run, or, for a benchmark whose dense baseline is not run as it runs out of
-    memory ('dense': False in BENCHMARKS), OOM with the size of the full abstraction. An "Ours" row is the mean over the
-    seeds of that RL algorithm. Runs are identified by the arguments in their summaries; if a configuration was run more
-    than once, the most recent run is used. Missing runs are reported, and give dashes (or a mean over fewer seeds,
+    memory ('dense': False in BENCHMARKS), OOM with the size of the full abstraction. An "Ours" row gives the means over
+    the seeds of that RL algorithm, except for the reach-avoid probability, of which it gives the minimum, median, and
+    maximum over the seeds. Runs are identified by the arguments in their summaries; if a configuration was run more
+    than once, the most recent run is used. Missing runs are reported, and give dashes (or values over fewer seeds,
     marked by a comment in the table).
     """
     names = benchmark_names(BENCHMARKS)
@@ -217,15 +235,15 @@ def write_table(log_dir: Path = LOG_DIR, out_path: Path = TABLE) -> str:
             cells = _dense_cells(dense[name])
         else:
             warnings.append(f"{name}: no dense run")
-            cells = [DASH] * 8
+            cells = NO_RUNS
         lines.append(" & Dense & " + " & ".join(cells) + r" \\")
         for algo, method in METHODS.items():
             runs = ours[name, algo]
             if sorted(runs) != list(SEEDS):
                 warnings.append(f"{name} ({algo}): runs for seeds {sorted(runs)}, expected {list(SEEDS)}")
                 if runs:
-                    lines.append(f"% {method}: mean over seeds {sorted(runs)} only")
-            cells = _ours_cells(list(runs.values())) if runs else [DASH] * 8
+                    lines.append(f"% {method}: over seeds {sorted(runs)} only")
+            cells = _ours_cells(list(runs.values())) if runs else NO_RUNS
             lines.append(f" & & & {method} & " + " & ".join(cells) + r" \\")
     table = "\n".join(lines) + "\n" + FOOTER
 
