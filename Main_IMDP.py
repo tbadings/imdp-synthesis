@@ -25,6 +25,8 @@ from core.rl import find_active
 
 if __name__ == '__main__':
     args = parse_arguments()
+    if args.rrt:
+        raise ValueError("--rrt is only supported by Main_SVMDP.py.")
     configure_logging(args.log_level)
     logger = logging.getLogger(__name__)
 

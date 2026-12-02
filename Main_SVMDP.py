@@ -84,11 +84,20 @@ if __name__ == '__main__':
             logger.info('Using DensePartition (RL exploration skipped).')
             partition = DensePartition(model=model)
         else:
-            active_states, active_actions, _, sweep_priority = find_active(model, args=args, return_sweep_priority=True)
-            logger.info(f"Identified {len(active_states)} active states from RL exploration.\n")
+            if args.rrt:
+                # Kinodynamic RRT instead of RL (no rollouts, so the DP sweeps in random order)
+                from core.rrt import find_active as find_active_rrt
+                active_states, active_actions, rrt_metrics = find_active_rrt(model, args)
+                out_dict.update(rrt_metrics)
+                exploration = 'RRT'
+            else:
+                active_states, active_actions, _, sweep_priority = find_active(model, args=args, return_sweep_priority=True)
+                exploration = 'RL'
+            logger.info(f"Identified {len(active_states)} active states from {exploration} exploration.\n")
 
-            out_dict['time_RL'] = time.time() - t
-            logger.info('<<< Generating model and running RL took %.3f sec. >>>\n', out_dict['time_RL'])
+            out_dict[f'time_{exploration}'] = time.time() - t
+            logger.info('<<< Generating model and running %s took %.3f sec. >>>\n', exploration,
+                        out_dict[f'time_{exploration}'])
             t = time.time()
 
             # Create partition of the continuous state space into convex polytope

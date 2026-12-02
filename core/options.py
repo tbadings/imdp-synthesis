@@ -51,6 +51,10 @@ def parse_arguments(argv=None):
 
     parser.add_argument('--dense', action=argparse.BooleanOptionalAction, default=False,
                         help="If True, use dense partitioning without the need of RL exploration.")
+    parser.add_argument('--rrt', action=argparse.BooleanOptionalAction, default=False,
+                        help="If True, find the active states with kinodynamic RRT (core/rrt.py) instead of RL: the "
+                             "cells within --rrt_tube_radius cells of the planned path, with all discrete inputs "
+                             "enabled in every cell. Set with the --rrt_* options.")
     parser.add_argument('--model', type=str, default='',
                         help="Benchmark model to run")
     parser.add_argument('--model_version', type=int, default=0,
@@ -235,6 +239,28 @@ def parse_arguments(argv=None):
     rl.add_argument("--inflation_rate", type=int, nargs='+', default=None,
                     help="Custom tube inflation rate offsets per dimension (symmetric or lower/upper bounds).")
 
+    # Kinodynamic RRT (--rrt). The defaults are the settings of the paper's RRT experiment (experiments/ICLR_RRT.py).
+    rrt = parser.add_argument_group("RRT", "Settings of the kinodynamic RRT that replaces RL with --rrt.")
+    rrt.add_argument("--rrt_iterations", type=_positive_int, default=15000,
+                     help="Number of RRT iterations (tree expansions).")
+    rrt.add_argument("--rrt_step_horizon", type=_positive_int, default=1,
+                     help="Number of steps simulated per tree edge, under one input held constant.")
+    rrt.add_argument("--rrt_control_samples", type=_positive_int, default=16,
+                     help="Number of discrete inputs sampled per iteration, each simulated from every candidate parent.")
+    rrt.add_argument("--rrt_parent_candidates", type=_positive_int, default=16,
+                     help="Number of tree nodes nearest to the sampled target that are tried as parent per iteration.")
+    rrt.add_argument("--rrt_goal_bias", type=_probability, default=0.1,
+                     help="Probability of sampling the target of an iteration in the goal set (else, in the state space).")
+    rrt.add_argument("--rrt_time_weight", type=float, default=0.01,
+                     help="Weight of the path length (in steps) in the score of a new edge, next to its distance to "
+                          "the target.")
+    rrt.add_argument("--rrt_tube_radius", type=_positive_int, nargs='+', default=[2],
+                     help="Radius (in cells) of the tube around the planned path, which gives the active states: one "
+                          "value, or one per state dimension.")
+    rrt.add_argument("--rrt_clearance", type=_nonnegative_int, nargs='+', default=[2],
+                     help="Margin (in cells) by which the planner enlarges the obstacles and shrinks the state space "
+                          "(except in wrapping dimensions): one value, or one per state dimension.")
+
     # Parse arguments
     args = parser.parse_args(argv)
 
@@ -248,6 +274,9 @@ def parse_arguments(argv=None):
             UserWarning,
             stacklevel=2,
         )
+
+    if args.rrt and args.dense:
+        raise ValueError("--rrt and --dense exclude each other: RRT finds the active states of a sparse partition.")
 
     if args.fix_num_states != None or args.fix_num_actions != None:
         if not args.dense:

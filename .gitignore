@@ -26,12 +26,14 @@ output/*
 _ancillary/*
 
 # Experiment scripts (experiments/ICLR_*.py): the runs' output folders (in experiments/Q1, experiments/Q2, ...), and
-# the tables of Q1 to Q3 and the figures of Q4 generated from them
+# the tables of Q1 to Q3 and RRT and the figures of Q4 and RRT generated from them
 experiments/*/
 tables_Q1/
 tables_Q2/
 tables_Q3/
+tables_RRT/
 figures_Q4/
+figures_RRT/
 # Logs of Q3 and Q4 from before they were written to experiments/
 experiment_logs_Q3/
 experiment_logs_Q4/
