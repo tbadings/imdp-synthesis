@@ -47,7 +47,7 @@ BENCHMARKS = {
 }
 
 # Maximum number of DP iterations of the synthesis (--dp_max_iterations; default 10000)
-DP_MAX_ITERATIONS = 100
+DP_MAX_ITERATIONS = 500
 
 # Folder of the runs' output folders, relative to the repository root
 OUTPUT_ROOT = "experiments/RRT"

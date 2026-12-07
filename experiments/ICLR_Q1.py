@@ -47,7 +47,7 @@ COMMON_ARGS = ["--solver", "jax", "--output_root", OUTPUT_ROOT]
 RUN_BENCHMARKS = list(BENCHMARKS)
 
 RUN_DENSE = True           # Also run the dense baseline (once, seed 0) for benchmarks that have one
-ALGOS = ['sac', 'ppo']             # Any of 'ppo', 'sac'
+ALGOS = ['ppo', 'sac']             # Any of 'ppo', 'sac'
 SEEDS = range(5)                 # E.g. range(5)
 EXTRA_ARGS = []             # Appended to every run, e.g. ["--total_timesteps", 1000]
 

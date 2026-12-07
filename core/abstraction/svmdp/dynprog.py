@@ -199,10 +199,7 @@ def SVMDP_DP(
     sweep_priority: Optional[np.ndarray] = None,
     BATCH_SIZE: int = 1000,
     policy_iteration: bool = False,
-    phase1_initial_it: int = 10,
-    phase1_increment_it: int = 10,
-    phase1_max_it: int = 31,
-    max_eval_it: int = 31,
+    max_eval_it: int = 50,
 ) -> Tuple[np.ndarray, np.ndarray]:
 
     """
@@ -222,10 +219,7 @@ def SVMDP_DP(
         swept in ascending priority, with ties in random order. Without it, the order is random.
     :param BATCH_SIZE: Batch size for state updates
     :param policy_iteration: Whether to use policy iteration instead of value iteration
-    :param phase1_initial_it: Base cap on inner policy-evaluation sweeps in the first outer iteration
-    :param phase1_increment_it: Per-outer-iteration growth of the inner-sweep cap
-    :param phase1_max_it: Hard ceiling on the inner-sweep cap (before full convergence)
-    :param max_eval_it: Maximum evaluation iteration index (keeps eval_it <= max_eval_it, strictly < 32 by default)
+    :param max_eval_it: Maximum number of evaluation iterations
     :return: Tuple of (values, policy_labels) where policy_labels[s] is the global action ID chosen for state s, or -1
     """
 
@@ -330,8 +324,6 @@ def SVMDP_DP(
                 break
 
     else:
-        partial_convergence_reached = False
-        sat_policy = False
 
         # eval_batches holds the policy-selected successor inputs per batch; eval_policy_state[s] records which
         # action is currently reflected for state s, so only the rows whose policy changed are re-gathered.
@@ -345,7 +337,7 @@ def SVMDP_DP(
 
             # Policy evaluation. The policy is fixed throughout, so gather the policy-selected action's inputs
             # once here, rather than on every inner sweep.
-            i = 0
+            i = 1
             for bi, sb in enumerate(state_batches):
                 sel = policy[sb]
                 if eval_batches[bi] is None:
@@ -361,7 +353,6 @@ def SVMDP_DP(
                 eval_policy_state[sb] = sel
 
             while True:
-
                 # The gap (upper minus lower bound at s0) is what the DP stops on
                 v_s0, gap = _initial_value_and_gap(W, pos_s0).tolist()
                 postfix_dict = {
@@ -371,13 +362,6 @@ def SVMDP_DP(
                     'gap': f'{gap:.8f}',
                 }
 
-                # Check if policy is above the preset threshold quality
-                if v_s0 >= satprob:
-                    logger.info(f'Policy is above the satisfaction threshold {satprob:.2f} after {iteration + 1} iterations')
-                    # Policy is already good enough, so skip policy improvement and only keep evaluating it until convergence
-                    sat_policy = True
-                else:
-                    sat_policy = False
                 pbar.set_postfix(postfix_dict)
 
                 # Policy evaluation only (later batches see earlier updates)
@@ -387,24 +371,14 @@ def SVMDP_DP(
                 Vs = _read_lower(W, pos_update)
 
                 delta = float(jnp.max(jnp.abs(Vs - Vs_old), initial=0.0))
-                if (
-                    delta < epsilon
-                    or i >= max_eval_it
-                    or (float(_initial_value(W, pos_s0)) >= satprob)
-                    or (
-                        not partial_convergence_reached
-                        and i >= min(phase1_initial_it + iteration * phase1_increment_it, phase1_max_it)
-                    )
-                ):
+                if delta < epsilon or i >= max_eval_it:
                     break
 
                 i += 1
 
-            # Policy evaluation + improvement
-            Vs_before_improvement = Vs
-            if not sat_policy:
-                W = improvement_sweep(W)
-                Vs = _read_lower(W, pos_update)
+            # Policy improvement (backs up both bounds)
+            W = improvement_sweep(W)
+            Vs = _read_lower(W, pos_update)
 
             v_s0, gap = _initial_value_and_gap(W, pos_s0).tolist()
             if v_s0 >= satprob:
@@ -414,10 +388,6 @@ def SVMDP_DP(
             if gap < epsilon:
                 stop_message = f'Converged after {iteration + 1} iterations (gap at s0: {gap:.2e} < epsilon={epsilon})'
                 break
-
-            # A small improvement relaxes the cap on inner policy-evaluation sweeps.
-            if not partial_convergence_reached:
-                partial_convergence_reached = float(jnp.max(Vs - Vs_before_improvement, initial=0.0)) < epsilon
 
     pbar.close()
     if stop_message is not None:
