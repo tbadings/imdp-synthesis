@@ -37,12 +37,12 @@ pip install -r requirements.txt
 
 ## 2. JAX installation
 
-`requirements.txt` pins JAX to version 0.12.0.1, because another version can draw other random numbers for the same seed (and so train other RL policies). For CPU-only execution, it installs everything needed.
+`requirements.txt` pins JAX to version 0.12.1, because another version can draw other random numbers for the same seed (and so train other RL policies). For CPU-only execution, it installs everything needed.
 
 For CUDA-enabled execution via conda, install the CUDA build of the same version:
 
 ```bash
-conda install jaxlib=0.12.0.1=*cuda* jax=0.12.0.1 cuda-nvcc -c conda-forge -c nvidia
+conda install jaxlib=0.12.1=*cuda* jax=0.12.1 cuda-nvcc -c conda-forge -c nvidia
 ```
 
 Apple Silicon note: in practice, CPU JAX has generally been more reliable here than JAX Metal.
