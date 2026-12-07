@@ -175,13 +175,14 @@ def _read_lower(W, pos):
 
 
 @jax.jit
-def _initial_value_and_gap(W, pos_s0):
+def _initial_bounds(W, pos_s0):
     """
-    Read the lower bound and gap together for the outer stopping check. Over several initial states, the bounds on
-    their minimum value are the minima of their lower and of their upper bounds.
+    Read the lower bound, upper bound and gap together, for the outer stopping check and the progress bar. Over
+    several initial states, the bounds on their minimum value are the minima of their lower and of their upper bounds.
     """
     lower = jnp.min(W[pos_s0, 0])
-    return jnp.stack((lower, jnp.min(W[pos_s0, 1]) - lower))
+    upper = jnp.min(W[pos_s0, 1])
+    return jnp.stack((lower, upper, upper - lower))
 
 
 @jax.jit
@@ -306,14 +307,15 @@ def SVMDP_DP(
         # Value iteration
         for iteration in range(max_iterations):
             pbar.update(1)
-            v_s0, gap = _initial_value_and_gap(W, pos_s0).tolist()
-            pbar.set_postfix({v_s0_name: f'{v_s0:.8f}', 'v_avg': f'{float(jnp.mean(Vs)):.8f}', 'gap': f'{gap:.8f}'})
+            v_s0, v_s0_upper, gap = _initial_bounds(W, pos_s0).tolist()
+            pbar.set_postfix({v_s0_name: f'[{v_s0:.8f}, {v_s0_upper:.8f}]', 'v_avg': f'{float(jnp.mean(Vs)):.8f}',
+                              'gap': f'{gap:.8f}'})
 
             # Policy evaluation + improvement (later batches see earlier updates)
             W = improvement_sweep(W)
             Vs = _read_lower(W, pos_update)
 
-            v_s0, gap = _initial_value_and_gap(W, pos_s0).tolist()
+            v_s0, _, gap = _initial_bounds(W, pos_s0).tolist()
             if v_s0 >= satprob:
                 stop_message = f'Threshold reached: {v_s0_name}={v_s0:.8f} >= {satprob} after {iteration + 1} iterations'
                 break
@@ -354,10 +356,10 @@ def SVMDP_DP(
 
             while True:
                 # The gap (upper minus lower bound at s0) is what the DP stops on
-                v_s0, gap = _initial_value_and_gap(W, pos_s0).tolist()
+                v_s0, v_s0_upper, gap = _initial_bounds(W, pos_s0).tolist()
                 postfix_dict = {
                     'eval_it': f'{i}',
-                    v_s0_name: f'{v_s0:.8f}',
+                    v_s0_name: f'[{v_s0:.8f}, {v_s0_upper:.8f}]',
                     'v_avg': f'{float(jnp.mean(Vs)):.8f}',
                     'gap': f'{gap:.8f}',
                 }
@@ -371,7 +373,7 @@ def SVMDP_DP(
                 Vs = _read_lower(W, pos_update)
 
                 delta = float(jnp.max(jnp.abs(Vs - Vs_old), initial=0.0))
-                if delta < epsilon or i >= max_eval_it:
+                if delta < max(epsilon / 100, 1e-6) or i >= max_eval_it:
                     break
 
                 i += 1
@@ -380,7 +382,7 @@ def SVMDP_DP(
             W = improvement_sweep(W)
             Vs = _read_lower(W, pos_update)
 
-            v_s0, gap = _initial_value_and_gap(W, pos_s0).tolist()
+            v_s0, _, gap = _initial_bounds(W, pos_s0).tolist()
             if v_s0 >= satprob:
                 stop_message = f'Threshold reached: {v_s0_name}={v_s0:.8f} >= {satprob} after {iteration + 1} iterations'
                 break

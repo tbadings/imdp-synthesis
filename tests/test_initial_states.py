@@ -18,7 +18,7 @@ import benchmarks
 from benchmarks.affine import AffineDynamics
 from core.abstraction.partition import (DensePartition, IndexedActions, SparsePartition, box2grid_idxs,
                                         boxes2grid_idxs, grid_bounds)
-from core.abstraction.svmdp.dynprog import _initial_value_and_gap
+from core.abstraction.svmdp.dynprog import _initial_bounds
 from core.box import Box
 from core.plotting.utils import plot_initial_states
 from core.options import parse_arguments
@@ -148,9 +148,9 @@ def test_rl_reset_region():
 def test_dp_stops_on_the_minimum_over_the_initial_states():
     # Lower and upper bound per grid position
     W = np.array([[0.2, 0.5], [0.7, 0.9], [0.4, 0.6]], dtype=np.float32)
-    np.testing.assert_allclose(_initial_value_and_gap(W, np.array([1])), [0.7, 0.2], atol=1e-6)
+    np.testing.assert_allclose(_initial_bounds(W, np.array([1])), [0.7, 0.9, 0.2], atol=1e-6)
     # The bounds on the minimum value are the minimum lower and the minimum upper bound
-    np.testing.assert_allclose(_initial_value_and_gap(W, np.array([0, 2])), [0.2, 0.3], atol=1e-6)
+    np.testing.assert_allclose(_initial_bounds(W, np.array([0, 2])), [0.2, 0.5, 0.3], atol=1e-6)
     assert initial_states_names(np.array([7])) == ('s0=7', 'v[7]')
     assert initial_states_names(np.array([7, 8])) == ('min(S0)', 'min v[S0]')
 
