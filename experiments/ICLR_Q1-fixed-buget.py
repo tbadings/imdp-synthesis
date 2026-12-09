@@ -23,19 +23,25 @@ from pathlib import Path
 from experiment_runs import ROOT, load_benchmark, read_runs, run_queue
 from ICLR_Q1 import DASH, LABELS, benchmark_names, benchmark_of, percentage, scientific
 
-# Table 1 choice budgets ('choices'): the larger PPO/SAC average for each benchmark. Each benchmark is run twice under
-# its budget; the second run also fixes the number of abstract actions ('actions', --fix_num_actions).
+# Table 1 choice budgets ('choices'): the larger of the PPO and SAC averages of the number of state-action pairs of a
+# benchmark in Table 1, rounded to two significant digits. Each benchmark is run twice under its budget; the second run
+# also fixes the number of abstract actions ('actions', --fix_num_actions) to that of the learning-guided abstraction.
 BENCHMARKS = {
     'MountainCar':           {'args': ["--model", "MountainCar"], 'choices': 110_000, 'actions': 3},
     'Pendulum':              {'args': ["--model", "Pendulum"], 'choices': 320_000, 'actions': 5},
-    'Dubins3D':              {'args': ["--model", "Dubins3D"], 'choices': 2_500_000, 'actions': 9},
+    'Dubins3D':              {'args': ["--model", "Dubins3D"], 'choices': 2_600_000, 'actions': 9},
     'CartPole':              {'args': ["--model", "CartPole"], 'choices': 17_000_000, 'actions': 5},
-    'Dubins4D':              {'args': ["--model", "Dubins4D"], 'choices': 19_000_000, 'actions': 9},
-    'Quadcopter2D':          {'args': ["--model", "Quadcopter2D"], 'choices': 790_000, 'actions': 9},
-    'Quadcopter2D_damping':  {'args': ["--model", "Quadcopter2D", "--damping", 0.1], 'choices': 850_000, 'actions': 9},
-    'Quadcopter2D_battery':  {'args': ["--model", "Quadcopter2D_battery", "--damping", 0.1], 'choices': 16_000_000,
+    'CartPole_hard':         {'args': ["--model", "CartPole_hard"], 'choices': 330_000_000, 'actions': 21},
+    'Dubins4D':              {'args': ["--model", "Dubins4D"], 'choices': 21_000_000, 'actions': 9},
+    'Quadcopter2D':          {'args': ["--model", "Quadcopter2D"], 'choices': 850_000, 'actions': 9},
+    'Quadcopter2D_damping':  {'args': ["--model", "Quadcopter2D", "--damping", 0.1], 'choices': 860_000, 'actions': 9},
+    'Quadcopter2D_battery':  {'args': ["--model", "Quadcopter2D_battery", "--damping", 0.1], 'choices': 12_000_000,
                               'actions': 25},
-    'Quadcopter3D':          {'args': ["--model", "Quadcopter3D"], 'choices': 89_000_000, 'actions': 27},
+    'Quadcopter3D':          {'args': ["--model", "Quadcopter3D"], 'choices': 86_000_000, 'actions': 27},
+    'Quadcopter3D_battery':  {'args': ["--model", "Quadcopter3D_battery", "--damping", 0, "--compress_frs"],
+                              'choices': 1_000_000_000, 'actions': 27},
+    'Quadcopter2D_2agent':   {'args': ["--model", "Quadcopter2D_2agent", "--compress_frs"], 'choices': 2_700_000_000,
+                              'actions': 81},
 }
 
 # Folder of the runs' output folders, relative to the repository root: separate from Q1's, as its dense runs have the

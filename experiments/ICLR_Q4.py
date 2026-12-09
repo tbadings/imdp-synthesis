@@ -392,10 +392,7 @@ def generate_Q4_plots(log_dir: Path = ROOT / "experiments" / "Q4", out_dir: Path
     return written
 
 
-# Arguments of every run. Synthesis stops once the lower and upper bound in the initial states differ by less than
-# --epsilon (1e-4: the bound is accurate well within the 0.1% it is reported with). There is no --satprob threshold,
-# which would stop synthesis at a bound that is not within --epsilon of the converged one.
-SYNTHESIS_ARGS = ["--solver", "jax", "--epsilon", "0.0001"]
+SYNTHESIS_ARGS = ["--solver", "jax"]
 LOG_DIR = "experiments/Q4"  # relative to the repository root
 # The sizes k of X0 (--x0_set_size) per benchmark; every size runs the dense baseline and each RL algorithm and seed
 X0_SET_SIZES = {"Quadcopter2D_x0set": range(1, 11), "Dubins4D_x0set": range(1, 7)}
