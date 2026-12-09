@@ -338,6 +338,7 @@ class Quadcopter3D(QuadcopterDynamics):
             RL_actions_per_state=27,
             proximity_dims=[0, 2, 4],
             proximity_penalty=0.5,
+            proximity_range=2.0,
             per_step_cost=0.05,
             inflation_rate=[(-3, 3), (-2, 2), (-3, 3), (-2, 2), (-3, 3), (-2, 2)],
         )
@@ -417,10 +418,11 @@ class Quadcopter3D_battery(QuadcopterDynamics_battery):
         # grown around the RL rollouts to form the abstraction.
         self.rl_config = RLConfig(
             rl_algo="sac",
-            total_timesteps=25000000,
+            total_timesteps=50000000,
             RL_actions_per_state=27,
             proximity_dims=[0, 2, 4],
             proximity_penalty=0.5,
+            proximity_range=2.0,
             per_step_cost=0.05,
             unsafe_penalty=-10,
             out_of_bounds_penalty=-10,

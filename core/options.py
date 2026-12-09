@@ -187,6 +187,10 @@ def parse_arguments(argv=None):
                     help="Penalty based on minimum distance to boundaries or obstacles over selected dimensions.")
     rl.add_argument("--proximity_dims", type=int, nargs='+', default=None,
                     help="Selected dimensions to compute minimum distance to boundaries or obstacles over (e.g. --proximity_dims 0 2)")
+    rl.add_argument("--proximity_range", type=float, default=None,
+                    help="Distance from the boundaries and obstacles (over --proximity_dims) within which the proximity "
+                         "penalty applies: the reward loses proximity_penalty * max(1 - d / proximity_range, 0). "
+                         "Default 1.")
 
     # PPO hyperparameters
     rl.add_argument("--ent_coef", type=float, default=None,

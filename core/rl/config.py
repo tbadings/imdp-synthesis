@@ -21,6 +21,9 @@ class RLConfig:
     per_step_cost: float = 0.0
     proximity_penalty: float = 0.0
     proximity_dims: Sequence[int] = ()
+    # Distance (in state units) from the boundaries and obstacles within which the proximity penalty applies: it is
+    # proximity_penalty * max(1 - d / proximity_range, 0)
+    proximity_range: float = 1.0
 
     # Rollouts
     max_steps: int = 128

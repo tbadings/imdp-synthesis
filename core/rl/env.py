@@ -170,7 +170,7 @@ class BenchmarkEnv:
 
             dist = self.distance_to_goal(next_state)
             min_dist = self.min_distance_to_boundary(next_state)
-            proximity_penalty = self.cfg.proximity_penalty * jnp.maximum(1.0 - min_dist, 0.0)
+            proximity_penalty = self.cfg.proximity_penalty * jnp.maximum(1.0 - min_dist / self.cfg.proximity_range, 0.0)
 
             reward = jnp.select(
                 [in_goal, in_critical, out_of_bounds],

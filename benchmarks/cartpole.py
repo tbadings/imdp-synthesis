@@ -153,6 +153,7 @@ class CartPole(CartPoleDynamics):
             out_of_bounds_penalty=-20.0,
             distance_cost=[0.1, 0.0, 0.0, 0.0],
             per_step_cost=0.05,
+            x0_start_fraction=0.1,
             inflation_rate=[(-7, 7), (-7, 7), (-7, 7), (-7, 7)],
             RL_actions_per_state=5,
         )
@@ -272,16 +273,20 @@ class CartPole_hard(CartPoleDynamics):
 
         # RL configuration: networks, SAC training, reward function, and the tube
         # grown around the RL rollouts to form the abstraction.
-        # Penalties satisfy |penalty| > (per_step_cost + norm(distance_cost)) / (1 - gamma) = 15,
-        # so that ending an episode on purpose never beats surviving.
+        # Penalties satisfy |penalty| > (per_step_cost + norm(distance_cost)) / (1 - gamma) = 30,
+        # so that ending an episode on purpose never beats surviving. The larger penalty for hitting
+        # the obstacle, and starting a tenth of the training episodes at x0, make the policy pass the
+        # obstacle with a margin on every seed (with -35 and only uniform starts, about a third of the
+        # SAC seeds learned to clip the obstacle and certified 0).
         self.rl_config = RLConfig(
             rl_algo="sac",
             total_timesteps=10000000,
             goal_reward=20.0,
-            unsafe_penalty=-35.0,
+            unsafe_penalty=-100.0,
             out_of_bounds_penalty=-35.0,
             distance_cost=[0.1, 0.0, 0.0, 0.0],
             per_step_cost=0.2,
+            x0_start_fraction=0.1,
             inflation_rate=[(-9, 9), (-9, 9), (-9, 9), (-9, 9)],
             RL_actions_per_state=21,
         )

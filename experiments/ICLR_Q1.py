@@ -31,7 +31,6 @@ BENCHMARKS = {
     'Quadcopter2D':             {'args': ["--model", "Quadcopter2D"], 'dense': True},
     'Quadcopter2D_damping':     {'args': ["--model", "Quadcopter2D", "--damping", 0.1], 'dense': True},
     'Quadcopter3D':             {'args': ["--model", "Quadcopter3D"], 'dense': False},
-    'Quadcopter3D_small':       {'args': ["--model", "Quadcopter3D_small"], 'dense': False},
     'Quadcopter2D_battery':     {'args': ["--model", "Quadcopter2D_battery", "--damping", 0.1], 'dense': True},
     'Quadcopter3D_battery':     {'args': ["--model", "Quadcopter3D_battery", "--damping", 0, "--compress_frs"], 'dense': False},
     'Quadcopter2D_2agent':      {'args': ["--model", "Quadcopter2D_2agent", "--compress_frs"], 'dense': False},
@@ -59,30 +58,37 @@ EXTRA_ARGS = []             # Appended to every run, e.g. ["--total_timesteps", 
 LOG_DIR = ROOT / OUTPUT_ROOT
 TABLE = ROOT / "tables_Q1" / "main_results.tex"
 
-# The labels in the paper of the benchmarks in Table 1 (also used by the fixed-budget table). The paper still calls the
-# quadcopters Drone4D and Drone6D.
+# The labels in the paper of the benchmarks in Table 1 (also used by the fixed-budget table); a benchmark without one
+# is labelled by its name. The paper still calls the quadcopters Drone4D and Drone6D.
 LABELS = {
     'MountainCar':          r"\textbf{MountainCar}",
     'Pendulum':             r"\textbf{Pendulum}",
     'Dubins3D':             r"\textbf{Dubins3D}",
     'CartPole':             r"\textbf{CartPole}",
+    'CartPole_hard':        r"\shortstack[l]{\textbf{CartPole}\\(hard)}",
     'Dubins4D':             r"\textbf{Dubins4D}",
     'Quadcopter2D':         r"\textbf{Drone4D}",
     'Quadcopter2D_damping': r"\shortstack[l]{\textbf{Drone4D}\\(+damping)}",
     'Quadcopter2D_battery': r"\shortstack[l]{\textbf{Drone4D}\\(+batt.+damp.)}",
+    'Quadcopter2D_2agent':  r"\shortstack[l]{\textbf{Drone4D}\\(2 agents)}",
     'Quadcopter3D':         r"\textbf{Drone6D}",
+    'Quadcopter3D_battery': r"\shortstack[l]{\textbf{Drone6D}\\(+battery)}",
 }
-# The benchmarks of Table 1 in paper order, with the LaTeX comment before their rows (or None)
+# The order of the benchmarks in Table 1, with the LaTeX comment before their rows (or None). Benchmarks of BENCHMARKS
+# not listed here follow at the end of the table.
 TABLE_ROWS = {
     'MountainCar': "% d = 2",
     'Pendulum': None,
     'Dubins3D': "% d = 3",
     'CartPole': "% d = 4",
+    'CartPole_hard': None,
     'Dubins4D': None,
     'Quadcopter2D': "% Drone4D and its variations",
     'Quadcopter2D_damping': None,
     'Quadcopter2D_battery': None,
-    'Quadcopter3D': "% d = 6",
+    'Quadcopter3D': "% Drone6D and its variations",
+    'Quadcopter3D_battery': None,
+    'Quadcopter2D_2agent': "% d = 8",
 }
 METHODS = {"ppo": "Ours (PPO)", "sac": "Ours (SAC)"}
 DASH = r"\text{--}"
@@ -167,21 +173,25 @@ def _single(cell: str) -> str:
     return rf"\multicolumn{{3}}{{c}}{{{cell}}}"
 
 
-# Cells of a row without runs: 7 columns before the probabilities, and the probability columns
-NO_RUNS = [DASH] * 7 + [_single(DASH)]
-
-
 def _dense_cells(run: dict) -> list[str]:
+    """The cells of a dense row: its single reach-avoid probability goes in the median column, with dashes for the
+    minimum and maximum."""
     r = _metrics(run)
     return [scientific(r["states"]), str(r["actions"]), scientific(r["choices"]), DASH, seconds(r["time_abstraction"]),
-            seconds(r["time_rpi"]), seconds(r["time_abstraction"] + r["time_rpi"]), _single(probability(r["prob"]))]
+            seconds(r["time_rpi"]), seconds(r["time_abstraction"] + r["time_rpi"]), DASH, probability(r["prob"]), DASH]
 
 
-def _oom_cells(name: str) -> list[str]:
-    """A dense baseline that is not run as it runs out of memory: the size of the full abstraction."""
-    bench = load_benchmark(*BENCHMARKS[name]['args'])
-    cells, actions = math.prod(bench.state_grid), math.prod(bench.input_grid)
-    return [scientific(cells), str(actions), scientific(cells * actions), DASH, r"\texttt{OOM}", DASH, DASH, _single(DASH)]
+def _oom_cells(bench=None) -> list[str]:
+    """
+    A row without runs, reported as out of memory (OOM). For a dense baseline, give its benchmark `bench`: the row then
+    shows the size of the full abstraction. For our method, whose abstraction size depends on the run, it shows dashes.
+    """
+    if bench is None:
+        sizes = [DASH] * 3
+    else:
+        cells, actions = math.prod(bench.state_grid), math.prod(bench.input_grid)
+        sizes = [scientific(cells), str(actions), scientific(cells * actions)]
+    return [*sizes, DASH, r"\texttt{OOM}", DASH, DASH, _single(DASH)]
 
 
 def _ours_cells(runs: list[dict]) -> list[str]:
@@ -199,20 +209,22 @@ def write_table(log_dir: Path = LOG_DIR, out_path: Path = TABLE) -> str:
     """
     Write Table 1 of the paper (tab:main_results) from the runs in `log_dir`, formatted as in the paper, and return it.
 
-    Per benchmark, the dense row is its dense run, or, for a benchmark whose dense baseline is not run as it runs out of
-    memory ('dense': False in BENCHMARKS), OOM with the size of the full abstraction. An "Ours" row gives the means over
-    the seeds of that RL algorithm, except for the reach-avoid probability, of which it gives the minimum, median, and
-    maximum over the seeds. Runs are identified by the arguments in their summaries; if a configuration was run more
-    than once, the most recent run is used. Missing runs are reported, and give dashes (or values over fewer seeds,
-    marked by a comment in the table).
+    The table has every benchmark of BENCHMARKS (in the order of TABLE_ROWS), each with a dense row and an "Ours" row
+    per RL algorithm. The dense row is the benchmark's dense run; an "Ours" row gives the means over the seeds of that
+    RL algorithm, except for the reach-avoid probability, of which it gives the minimum, median, and maximum over the
+    seeds. Which runs exist is read from the log directory, not from the settings above: a row without runs (a run
+    that failed, e.g. out of memory, or that was never run) is reported as OOM, with the size of the full abstraction
+    for a dense row. The caption gives the largest number of seeds of a row; a row over fewer seeds is marked by a
+    comment in the table. Runs are identified by the arguments in their summaries; if a configuration was run more than
+    once, the most recent run is used.
     """
     names = benchmark_names(BENCHMARKS)
     dense, ours = {}, defaultdict(dict)  # dense[benchmark] = run; ours[benchmark, algo][seed] = run
     other, below = set(), []
     for run in read_runs(log_dir):
         name = benchmark_of(run, names)
-        if name not in TABLE_ROWS:
-            other.add(name or run["model"])
+        if name is None:
+            other.add(run["model"])
             continue
         if run["dense"] == "True":
             dense[name] = run
@@ -221,29 +233,33 @@ def write_table(log_dir: Path = LOG_DIR, out_path: Path = TABLE) -> str:
         if run.get("empirical_satprob") and float(run["empirical_satprob"]) < float(run["optimal_value"]):
             below.append(run["run"])
 
-    lines, warnings = [HEADER.replace("NUM_SEEDS", str(len(SEEDS)))], []
-    for index, (name, comment) in enumerate(TABLE_ROWS.items()):
+    # Benchmarks in the order of TABLE_ROWS, then those of BENCHMARKS that it does not list
+    rows = {**{name: comment for name, comment in TABLE_ROWS.items() if name in BENCHMARKS},
+            **{name: None for name in BENCHMARKS if name not in TABLE_ROWS}}
+    num_seeds = max((len(runs) for runs in ours.values()), default=0)
+    lines, oom, notes = [HEADER.replace("NUM_SEEDS", str(num_seeds))], [], []
+    for index, (name, comment) in enumerate(rows.items()):
         bench = load_benchmark(*BENCHMARKS[name]['args'])
         if index > 0:
             lines.append(r"\midrule")
         if comment:
             lines.append(comment)
-        lines.append(rf"\multirow{{3}}{{*}}{{{LABELS[name]}}} & \multirow{{3}}{{*}}{{{bench.n}}} & \multirow{{3}}{{*}}{{{bench.p}}}")
-        if not BENCHMARKS[name]['dense']:
-            cells = _oom_cells(name)
-        elif name in dense:
+        label = LABELS.get(name, rf"\textbf{{{name}}}".replace("_", r"\_"))
+        lines.append(rf"\multirow{{3}}{{*}}{{{label}}} & \multirow{{3}}{{*}}{{{bench.n}}} & \multirow{{3}}{{*}}{{{bench.p}}}")
+        if name in dense:
             cells = _dense_cells(dense[name])
         else:
-            warnings.append(f"{name}: no dense run")
-            cells = NO_RUNS
+            oom.append(f"{name} (dense)")
+            cells = _oom_cells(bench)
         lines.append(" & Dense & " + " & ".join(cells) + r" \\")
         for algo, method in METHODS.items():
             runs = ours[name, algo]
-            if sorted(runs) != list(SEEDS):
-                warnings.append(f"{name} ({algo}): runs for seeds {sorted(runs)}, expected {list(SEEDS)}")
-                if runs:
-                    lines.append(f"% {method}: over seeds {sorted(runs)} only")
-            cells = _ours_cells(list(runs.values())) if runs else NO_RUNS
+            if not runs:
+                oom.append(f"{name} ({algo})")
+            elif len(runs) < num_seeds:
+                notes.append(f"{name} ({algo}): over {len(runs)} of {num_seeds} seeds only (seeds {sorted(runs)})")
+                lines.append(f"% {method}: over seeds {sorted(runs)} only")
+            cells = _ours_cells(list(runs.values())) if runs else _oom_cells()
             lines.append(f" & & & {method} & " + " & ".join(cells) + r" \\")
     table = "\n".join(lines) + "\n" + FOOTER
 
@@ -252,9 +268,11 @@ def write_table(log_dir: Path = LOG_DIR, out_path: Path = TABLE) -> str:
     out_path.write_text(table)
     print(f"Wrote {out_path}")
     if other:
-        print(f"Runs of benchmarks not in Table 1 (ignored): {', '.join(sorted(other))}")
-    for warning in warnings:
-        print(f"!! {warning}", file=sys.stderr)
+        print(f"Runs of benchmarks not in BENCHMARKS (ignored): {', '.join(sorted(other))}")
+    if oom:
+        print(f"Rows without runs, reported as OOM: {', '.join(oom)}")
+    for note in notes:
+        print(f"!! {note}", file=sys.stderr)
     if below:
         print(f"!! Empirical reach-avoid probability below the bound in {below}", file=sys.stderr)
     return table
