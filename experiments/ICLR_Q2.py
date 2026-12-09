@@ -26,7 +26,7 @@ BENCHMARKS = {
 # Numbers of active actions per state kappa of the runs of each benchmark
 ACTIVE_ACTIONS = [1, 4, 9, 16, 25]
 # Seeds of the runs of every beta and kappa; the table gives the mean bound over them
-SEEDS = range(1)
+SEEDS = range(5)
 
 # Folder of the runs' output folders, relative to the repository root
 OUTPUT_ROOT = "experiments/Q2"

@@ -394,8 +394,13 @@ def generate_Q4_plots(log_dir: Path = ROOT / "experiments" / "Q4", out_dir: Path
 
 SYNTHESIS_ARGS = ["--solver", "jax"]
 LOG_DIR = "experiments/Q4"  # relative to the repository root
-# The sizes k of X0 (--x0_set_size) per benchmark; every size runs the dense baseline and each RL algorithm and seed
+# The sizes k of X0 (--x0_set_size) per benchmark; every size runs the dense baseline (except for the benchmarks in
+# NO_DENSE_RUNS) and each RL algorithm and seed
 X0_SET_SIZES = {"Quadcopter2D_x0set": range(1, 11), "Dubins4D_x0set": range(1, 7)}
+# Benchmarks whose dense baseline is not run: Dubins4D_x0set's has 50M states x 25 actions, which does not fit in 24 GB
+# of memory, and a run that swaps instead of failing can stall the queue. The figures show the dense baseline's number
+# of states from its grid instead (see _DENSE_FROM_GRID).
+NO_DENSE_RUNS = {"Dubins4D_x0set"}
 ALGOS = ["ppo", "sac"]
 SEEDS = range(5)
 
@@ -417,7 +422,8 @@ if __name__ == "__main__":
     for model, sizes in X0_SET_SIZES.items():
         for k in sizes:
             args = ["--model", model, "--x0_set_size", str(k), "--output_root", LOG_DIR, *SYNTHESIS_ARGS]
-            queue.append((f"{model}, X0 size {k} (dense)", [*args, "--dense"]))
+            if model not in NO_DENSE_RUNS:
+                queue.append((f"{model}, X0 size {k} (dense)", [*args, "--dense"]))
             for algo in ALGOS:
                 for seed in SEEDS:
                     queue.append((f"{model}, X0 size {k} ({algo}, seed {seed})", [*args, "--seed", str(seed), "--algo", algo]))
