@@ -6,6 +6,7 @@ import jax.numpy as jnp
 import optax
 
 from .base import BaseRL
+from .env import episode_outcome_counts
 
 
 class ActorCritic(nn.Module):
@@ -75,10 +76,12 @@ def make_train(env, cfg):
         log_prob = gaussian_log_prob(action, mean, log_std)
 
         step_keys = jax.random.split(rng_step, cfg.n_envs)
-        _, next_env_states, rew, done, _ = env.step(step_keys, env_states, action)
+        _, next_env_states, rew, done, info = env.step(step_keys, env_states, action)
 
         transition = Transition(env_states.obs, action, val, rew, done, log_prob)
-        return (t_state, next_env_states, rng), transition
+        # How episodes end, for the learning curve only (without it, training compiles exactly as before)
+        episodes = episode_outcome_counts(info) if cfg.plot_learning_curve else {}
+        return (t_state, next_env_states, rng), (transition, episodes)
 
     def compute_gae(traj_batch, last_val):
         def _gae_step(gae, transition_and_next_val):
@@ -129,7 +132,8 @@ def make_train(env, cfg):
 
     def update_step(runner_state, _):
         t_state, env_states, rng = runner_state
-        (t_state, next_env_states, rng), traj_batch = jax.lax.scan(step_env, (t_state, env_states, rng), None, length=cfg.n_steps)
+        (t_state, next_env_states, rng), (traj_batch, episodes) = jax.lax.scan(
+            step_env, (t_state, env_states, rng), None, length=cfg.n_steps)
         _, _, last_val = t_state.apply_fn(t_state.params, next_env_states.obs)
 
         advantages, targets = compute_gae(traj_batch, last_val)
@@ -143,7 +147,8 @@ def make_train(env, cfg):
             update_epoch, (t_state, traj_flat, advs_flat, targets_flat, rng), None, length=cfg.update_epochs
         )
 
-        metrics = {"reward": jnp.mean(traj_batch.reward), **jax.tree_util.tree_map(jnp.mean, epoch_metrics)}
+        metrics = {"reward": jnp.mean(traj_batch.reward), **jax.tree_util.tree_map(jnp.mean, epoch_metrics),
+                   **jax.tree_util.tree_map(jnp.sum, episodes)}
         return (t_state, next_env_states, rng), metrics
 
     return network, init_train_state, update_step
@@ -178,6 +183,8 @@ class PPO(BaseRL):
             steps_per_update=self.cfg.n_envs * self.cfg.n_steps,
             num_chunks=20,
             format_fn=format_fn,
+            policy_params=lambda state: state[0].params,
+            seed=seed,
         )
 
         self.params = runner_state[0].params

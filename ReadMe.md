@@ -249,6 +249,7 @@ Unless marked otherwise, options apply to both entrypoints. Run `python Main_SVM
 - `--mc_simulations` / `--no-mc_simulations`: *SVMDP only.* Run or skip Monte Carlo validation.
 - `--plot_title`, `--plot_grid`, `--plot_ticks` (each with a `--no-` variant).
 - `--plot_SA_tube`: plot the state-action tube around the RL rollouts (2D plot dimensions only).
+- `--plot_learning_curve`: plot the learning curve during RL training (off by default). After every training chunk (20 for PPO, 50 for SAC), `rl_learning_curve.png` and `rl_learning_curve.csv` are rewritten with the training reward, the losses and entropy (plus KL for PPO, Q-value and temperature for SAC), how the training episodes ended (goal, unsafe, out of bounds, time-out), and how 1000 deterministic rollouts of the current policy from `x0` end, how many steps they take to the goal, and how many cells they visit. The trained policy does not change.
 - `--paper_figures`: use the figure style from the paper.
 
 # Reusing a checkpoint
@@ -277,6 +278,7 @@ Depending on the entrypoint, benchmark, and options, that directory may contain:
 - `run_<timestamp>.log`: full log output.
 - `rl_policy.pkl`: the trained RL policy (sparse runs).
 - `rl_trajectories.{png,pdf}`: RL evaluation rollouts. With `--plot_SA_tube`, also `rl_trajectories_active_states.{png,pdf}`.
+- `rl_learning_curve.{png,csv}` (with `--plot_learning_curve`): the RL learning curve, updated during training.
 - `summary.csv` (SVMDP only): the run's arguments (for a run from a checkpoint, those of the run that made the checkpoint) and the initial states `x0` as `[lower, upper]` (for a union of boxes, a list of them), followed by the RL, abstraction, and synthesis times; number of states, actions, and state-action pairs; the lower bound in the initial state (`optimal_value`; for a set of initial states, the minimum over its cells) and the DP's upper bound on it (`optimal_value_upper`; equal to `optimal_value` for a finite horizon, and only tight when the DP stopped on `--epsilon` rather than `--satprob`, `--dp_max_iterations` or `--dp_timeout`); why the DP stopped (`dp_termination`: `converged` when the gap at the initial state fell below `--epsilon`, `threshold_reached` for `--satprob`, `timeout` for `--dp_timeout`, `max_iterations` for `--dp_max_iterations`, and `horizon_reached` for a finite horizon); empirical satisfaction probability. The specification and horizon are in the log (`- Specification: ...`).
 - `values_per_step.csv` (finite horizon only): the value in the initial state with `k` steps remaining, for `k = 0, ..., N`.
 - `checkpoint.pkl` (with `--save_checkpoint`).

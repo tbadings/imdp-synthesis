@@ -3,7 +3,7 @@ Running the runs of an experiment script (experiments/ICLR_*.py), each a call of
 
 A script builds its list of runs, each a (label, arguments) pair, and passes it to `run_queue`, which runs them in turn
 under a header "=== Run i/N: label ===". A run that fails (e.g., killed for running out of memory, or for running
-longer than the timeout: 5 hours, unless the script passes another as the second argument of `run_queue`) is reported,
+longer than the timeout: 6 hours, unless the script passes another as the second argument of `run_queue`) is reported,
 and the script carries on with the next run. At the end, the failed runs are listed and the script exits with code 1
 if there are any, so that ICLR_all.py marks the script as failed.
 

@@ -1,6 +1,7 @@
 '''
 Quadcopter benchmarks: a double integrator per position dimension, in 2D (Quadcopter2D) or 3D (Quadcopter3D), optionally with a
-battery state (Quadcopter2D_battery, Quadcopter3D_battery) or as two independent quadcopters (Quadcopter2D_2agent).
+battery state (Quadcopter2D_battery, Quadcopter3D_battery) or as two independent quadcopters (Quadcopter2D_2agent_base,
+which a two-quadcopter benchmark such as Quadcopter2D_2agent subclasses to set its layout).
 '''
 
 import matplotlib.pyplot as plt
@@ -430,64 +431,46 @@ class Quadcopter3D_battery(QuadcopterDynamics_battery):
         )
 
 
-class Quadcopter2D_2agent(QuadcopterDynamics_2agent):
+class Quadcopter2D_2agent_base(QuadcopterDynamics_2agent):
     '''
-    Two independent Quadcopter2D agents, with an 8D state space and a 4D control input space.
+    Two independent Quadcopter2D agents in a shared 5 m x 5 m arena, with an 8D state space and a 4D control input space.
+
+    This class holds everything the two-quadcopter benchmarks share: the dynamics and noise, the state space and its
+    partition, the inputs, the critical states (obstacles and collisions), the RL configuration apart from the reward
+    function, and the plots. A benchmark subclasses it and sets its layout in set_layout(): the obstacles, the goal and
+    the initial state x0 (and, optionally, collision_radius as a class attribute), and its RL reward function in
+    rl_reward(). To change other RL settings for one layout, replace fields of self.rl_config after calling this
+    __init__, e.g. self.rl_config = dataclasses.replace(self.rl_config, ...).
     '''
 
     # Position dimensions (x, y) of each quadcopter, and the colors to plot the quadcopters in
     POSITION_DIMS = [(0, 2), (4, 6)]
     QUADCOPTER_COLORS = ['tab:blue', 'tab:orange']
 
+    # The quadcopters collide if their position cells are at most this many cells apart in both x and y (0: the same
+    # position cell)
+    collision_radius = 0
+
     def __init__(self, args):
         QuadcopterDynamics_2agent.__init__(self, args)
 
         self.plot_dimensions = [0, 2]
 
-        v_min, v_max = self.v_min, self.v_max
-        self.state_space = Box([-2.5, v_min, -2.5, v_min, -2.5, v_min, -2.5, v_min],
-                               [2.5, v_max, 2.5, v_max, 2.5, v_max, 2.5, v_max], names=self.state_variables)
-        self.state_grid = [20, 8, 20, 8, 20, 8, 20, 8]
-        self.input_space = Box([-1, -1, -1, -1], [1, 1, 1, 1])
-        self.input_grid = [5, 5, 5, 5]
+        # The layout: self.goal, self.obstacles (Boxes in the (x, y) position plane) and self.x0
+        self.set_layout()
 
-        # Goal: the quadcopters swap sides
-        region = self.state_space.restrict
-        self.goal = [
-            region(quadcopter_1_x_pos=(-2.5, -1.25), quadcopter_1_y_pos=(-1, 1),
-                   quadcopter_2_x_pos=(1.25, 2.5), quadcopter_2_y_pos=(-1, 1)),
-            region(quadcopter_1_x_pos=(1.25, 2.5), quadcopter_1_y_pos=(-1, 1),
-                   quadcopter_2_x_pos=(-2.5, -1.25), quadcopter_2_y_pos=(-1, 1)),
-        ]
-
-        # Obstacles in the (x, y) position plane; both quadcopters must avoid them
-        self.obstacles = [
-            Box([-0.5, -0.5], [0.5, 0.5]),
-            Box([-2.5, 1], [-0.5, 1.5]),
-        ]
-
-        # Critical: either quadcopter in an obstacle, or both quadcopters in the same position cell (a collision)
+        # Critical: either quadcopter in an obstacle, or the quadcopters within collision_radius cells (a collision)
         self.critical = self.obstacle_boxes(self.obstacles) + self.collision_boxes()
 
-        self.x0 = Box.point([-1.5, 0, 2.25, -0.01, 1.5, 0, -2.25, 0.01])
-
-        # RL configuration: networks, PPO training, reward function, and the tube
-        # grown around the RL rollouts to form the abstraction. These are the settings of the SAC runs of 2026-11-24/25
-        # that certified V(s0) ~ 0.999 (seeds 0-4).
+        # RL configuration: networks, PPO training, and the tube grown around the RL rollouts to form the abstraction,
+        # plus the layout's reward function (rl_reward). With the reward of Quadcopter2D_2agent, these are the settings
+        # of the SAC runs of 2026-11-24/25 that certified V(s0) ~ 0.999 (seeds 0-4).
         self.rl_config = RLConfig(
             rl_algo="ppo",
             total_timesteps=5000000,
             RL_actions_per_state=3**4,
             inflation_rate=[(-3, 3), (-1, 1), (-3, 3), (-1, 1), (-3, 3), (-1, 1), (-3, 3), (-1, 1)],
                         # [(-4, 4), (-2, 2), (-4, 4), (-2, 2), (-4, 4), (-2, 2), (-4, 4), (-2, 2)],
-            proximity_dims = [0, 2, 4, 6],
-            goal_reward=50.0,
-            unsafe_penalty=-50.0,
-            out_of_bounds_penalty=-50.0,
-            distance_cost=[0.0, 0.0, 0.0, 0.0,
-                        0.0, 0.0, 0.0, 0.0],
-            per_step_cost=0.01,
-            proximity_penalty=0.1,
             # Many rollouts, all starting inside the cell of x0 (no margin): in 8D, a 10% margin per side puts
             # three quarters of the starts outside that cell. 300 rollouts give V(s0) ~ 0.999 for SAC seeds 0-4,
             # whereas 100 rollouts with the margin gave 0.53 (seed 0).
@@ -495,7 +478,23 @@ class Quadcopter2D_2agent(QuadcopterDynamics_2agent):
             reset_margin=0.0,
             pi_arch=[256, 256],
             vf_arch=[256, 256],
+            **self.rl_reward(),
         )
+
+    def set_layout(self):
+        '''
+        Set the layout of the benchmark: self.goal (a list of Boxes in the state space; use self.state_space.restrict),
+        self.obstacles (a list of Boxes in the (x, y) position plane, which both quadcopters must avoid), and self.x0.
+        '''
+        raise NotImplementedError(f'{type(self).__name__} must define its layout in set_layout()')
+
+    def rl_reward(self):
+        '''
+        The RL reward function of the layout, as a dict of the reward fields of RLConfig (goal_reward, unsafe_penalty,
+        out_of_bounds_penalty, distance_cost, per_step_cost, proximity_penalty, proximity_dims, proximity_range,
+        separation_penalty, separation_range); the fields it leaves out keep their RLConfig defaults.
+        '''
+        raise NotImplementedError(f'{type(self).__name__} must define its RL reward function in rl_reward()')
 
     def obstacle_boxes(self, obstacles):
         '''
@@ -514,12 +513,14 @@ class Quadcopter2D_2agent(QuadcopterDynamics_2agent):
 
     def collision_boxes(self):
         '''
-        Cover the states where both quadcopters are in the same position cell of the partition grid with boxes.
+        Cover the states where the quadcopters collide, i.e., where their position cells of the partition grid are at
+        most collision_radius cells apart in both x and y, with boxes.
 
-        There is one box per position cell (an x cell and a y cell): it restricts the x positions of both
-        quadcopters (dimensions 0 and 4) to the x cell and their y positions (dimensions 2 and 6) to the y cell,
-        and leaves the velocities free. The partition marks a cell as critical iff both quadcopters are in the
-        same position cell, as boxes that only touch a cell do not count as overlapping it.
+        There is one box per position cell (an x cell and a y cell) of quadcopter 1: it restricts the position of
+        quadcopter 1 (dimensions 0 and 2) to that cell, the position of quadcopter 2 (dimensions 4 and 6) to the cells
+        within collision_radius of it, and leaves the velocities free. For collision_radius 0, the partition marks a
+        cell as critical iff both quadcopters are in the same position cell, as boxes that only touch a cell do not count
+        as overlapping it.
         '''
 
         lower, upper, number = self.state_space.lower, self.state_space.upper, self.state_grid
@@ -530,9 +531,15 @@ class Quadcopter2D_2agent(QuadcopterDynamics_2agent):
         x_edges = np.linspace(lower[0], upper[0], number[0] + 1)
         y_edges = np.linspace(lower[2], upper[2], number[2] + 1)
 
-        return [self.state_space.restrict({0: (x_lo, x_hi), 4: (x_lo, x_hi), 2: (y_lo, y_hi), 6: (y_lo, y_hi)})
-                for x_lo, x_hi in zip(x_edges[:-1], x_edges[1:])
-                for y_lo, y_hi in zip(y_edges[:-1], y_edges[1:])]
+        def near(edges, i):
+            # The interval of the cells within collision_radius of cell i (clipped to the grid)
+            r = self.collision_radius
+            return edges[max(i - r, 0)], edges[min(i + r, len(edges) - 2) + 1]
+
+        return [self.state_space.restrict({0: (x_edges[i], x_edges[i + 1]), 4: near(x_edges, i),
+                                           2: (y_edges[j], y_edges[j + 1]), 6: near(y_edges, j)})
+                for i in range(len(x_edges) - 1)
+                for j in range(len(y_edges) - 1)]
 
     def _plot_position_plane(self, ax):
         '''
@@ -562,7 +569,7 @@ class Quadcopter2D_2agent(QuadcopterDynamics_2agent):
                                    label='Obstacle'))
 
     def plot_simulation(self, args, stamp, partition, traces):
-        print('Plot Quadcopter2D_2agent trace and gif...')
+        print(f'Plot {type(self).__name__} trace and gif...')
         trajectory = np.array(traces[0]['x'])
         self.plot_trace(trajectory, filename=args.output_dir / f'quadcopter2D_2agent_trace_{stamp}')
         self.plot_trajectory_gif(trajectory, filename=str(args.output_dir / f'quadcopter2D_2agent_{stamp}.gif'))
@@ -603,8 +610,8 @@ class Quadcopter2D_2agent(QuadcopterDynamics_2agent):
         Plots a trajectory of both quadcopters as an animation and stores it as a gif.
 
         Positions are interpolated linearly between time steps, and the trails mark the states at the time steps.
-        The position cell of each quadcopter at the last time step is shaded, in red if both quadcopters are in the same cell
-        (a collision).
+        The position cell of each quadcopter at the last time step is shaded, in red if the quadcopters collide (their cells
+        are at most collision_radius cells apart in x and y).
 
         Args:
             trajectory: np.ndarray of shape (T, 8), the states of the trajectory
@@ -637,9 +644,11 @@ class Quadcopter2D_2agent(QuadcopterDynamics_2agent):
             frac = sub / substeps
             state = (1 - frac) * trajectory[k] + frac * trajectory[min(k + 1, len(trajectory) - 1)]
 
-            # Grid cell of the state at the last time step; a collision if both quadcopters share a position cell
+            # Grid cell of the state at the last time step; a collision if the quadcopters' position cells are at most
+            # collision_radius cells apart in x and y
             cell_idx = np.floor((trajectory[k] - lower) / width)
-            collision = np.array_equal(*(cell_idx[list(dims)] for dims in self.POSITION_DIMS))
+            cell_1, cell_2 = (cell_idx[list(dims)] for dims in self.POSITION_DIMS)
+            collision = np.max(np.abs(cell_1 - cell_2)) <= self.collision_radius
 
             for (ix, iy), color, trail, marker, cell in zip(self.POSITION_DIMS, self.QUADCOPTER_COLORS, trails, markers, cells):
                 path = np.vstack([trajectory[:k + 1, [ix, iy]], state[[ix, iy]]])
@@ -657,3 +666,96 @@ class Quadcopter2D_2agent(QuadcopterDynamics_2agent):
 
         ani.save(filename, writer='pillow', dpi=100)
         plt.close(fig)
+
+
+class Quadcopter2D_2agent(Quadcopter2D_2agent_base):
+    '''
+    Two quadcopters, one above a wall in the top left and one in the bottom right, swap sides (or each reaches the
+    left/right region of its own side), avoiding a central obstacle and the wall.
+    '''
+
+    def set_layout(self):
+        v_min, v_max = self.v_min, self.v_max
+        self.state_space = Box([-2.5, v_min, -2.5, v_min, -2.5, v_min, -2.5, v_min],
+                                [2.5, v_max, 2.5, v_max, 2.5, v_max, 2.5, v_max], names=self.state_variables)
+        self.state_grid = [20, 8, 20, 8, 20, 8, 20, 8]
+        self.input_space = Box([-1, -1, -1, -1], [1, 1, 1, 1])
+        self.input_grid = [5, 5, 5, 5]
+
+        # Goal: the quadcopters swap sides
+        region = self.state_space.restrict
+        self.goal = [
+            region(quadcopter_1_x_pos=(-2.5, -1.25), quadcopter_1_y_pos=(-1, 1),
+                   quadcopter_2_x_pos=(1.25, 2.5), quadcopter_2_y_pos=(-1, 1)),
+            region(quadcopter_1_x_pos=(1.25, 2.5), quadcopter_1_y_pos=(-1, 1),
+                   quadcopter_2_x_pos=(-2.5, -1.25), quadcopter_2_y_pos=(-1, 1)),
+        ]
+
+        # Obstacles in the (x, y) position plane; both quadcopters must avoid them
+        self.obstacles = [
+            Box([-0.5, -0.5], [0.5, 0.5]),
+            Box([-2.5, 1], [-0.5, 1.5]),
+        ]
+
+        self.x0 = Box.point([-1.5, 0, 2.25, -0.01, 1.5, 0, -2.25, 0.01])
+
+    def rl_reward(self):
+        return dict(
+            goal_reward=50.0,
+            unsafe_penalty=-50.0,
+            out_of_bounds_penalty=-50.0,
+            distance_cost=[0.0, 0.0, 0.0, 0.0,
+                           0.0, 0.0, 0.0, 0.0],
+            per_step_cost=0.01,
+            proximity_penalty=0.1,
+            proximity_dims=[0, 2, 4, 6],
+        )
+
+
+class Quadcopter2D_2agent_B(Quadcopter2D_2agent_base):
+    '''
+    Two quadcopters, one above a wall in the top left and one in the bottom right, swap sides (or each reaches the
+    left/right region of its own side), avoiding a central obstacle and the wall.
+    '''
+
+    def set_layout(self):
+        v_min, v_max = self.v_min, self.v_max
+        self.state_space = Box([-10, v_min, -10, v_min, -10, v_min, -10, v_min],
+                                [10, v_max, 10, v_max, 10, v_max, 10, v_max], names=self.state_variables)
+        self.state_grid = [40, 8, 40, 8, 40, 8, 40, 8]
+        self.input_space = Box([-1, -1, -1, -1], [1, 1, 1, 1])
+        self.input_grid = [5, 5, 5, 5]
+
+        # Goal: the quadcopters swap sides
+        region = self.state_space.restrict
+        self.goal = [
+            region(quadcopter_1_x_pos=(-3, 3), quadcopter_1_y_pos=(-10, -5),
+                   quadcopter_2_x_pos=(-3, 3), quadcopter_2_y_pos=(5, 10)),
+            # region(quadcopter_1_x_pos=(-3, 3), quadcopter_1_y_pos=(5, 10),
+            #        quadcopter_2_x_pos=(-3, 3), quadcopter_2_y_pos=(-10, -5)),
+        ]
+
+        # Obstacles in the (x, y) position plane; both quadcopters must avoid them
+        self.obstacles = [
+            Box([-5, -3], [5, 3]),
+        ]
+
+        self.x0 = Box.point([0, 0, 6.5, 0, 0, 0, -6.5, 0])
+
+    def rl_reward(self):
+        return dict(
+            goal_reward=50.0,
+            unsafe_penalty=-50.0,
+            out_of_bounds_penalty=-50.0,
+            distance_cost=[0.0, 0.0, 0.0, 0.0,
+                           0.0, 0.0, 0.0, 0.0],
+            per_step_cost=0.01,
+            proximity_penalty=0.1,
+            proximity_dims=[0, 2, 4, 6],
+            # Keep the quadcopters apart: without it, PPO flies both around the same side of the block, and they cross
+            # head-on in its 5 m wide corridor, where the abstraction allows collisions (V(s0) <= 0.28 on seed 0). With
+            # it, PPO seeds 0-2 fly around opposite sides (min. distance ~12.5 m, 2000/2000 rollouts to the goal).
+            separation_penalty=5.0,
+            separation_range=5.0,
+        )
+        

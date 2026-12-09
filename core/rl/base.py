@@ -182,7 +182,13 @@ class BaseRL:
         result = (int(np.sum(final_goals)), visited_cells)
         return (*result, trajectories) if return_trajectories else result
 
-    def _run_training(self, desc, runner_state, update_step, steps_per_update, num_chunks, format_fn):
+    def _run_training(self, desc, runner_state, update_step, steps_per_update, num_chunks, format_fn,
+                      policy_params=None, seed=0):
+        """
+        Run update_step until total_timesteps, in num_chunks jitted chunks. With cfg.plot_learning_curve, also update
+        the learning curve after every chunk; policy_params maps the runner state to the policy's parameters, and seed
+        seeds the curve's rollouts from x0.
+        """
         t_start = time()
         num_updates = self.cfg.total_timesteps // steps_per_update
         chunk_updates = max(num_updates // num_chunks, 1)
@@ -193,15 +199,27 @@ class BaseRL:
         def run_chunk(state):
             return jax.lax.scan(update_step, state, None, length=chunk_updates)
 
+        curve = None
+        if getattr(self.cfg, "plot_learning_curve", False):
+            from .learning_curve import LearningCurve
+            curve = LearningCurve(self, total_steps, policy_params, seed)
+
         pbar = tqdm(total=total_steps, desc=desc, unit="step")
         smooth_rew = None
-        for _ in range(num_chunks):
+        for chunk in range(1, num_chunks + 1):
             runner_state, chunk_metrics = run_chunk(runner_state)
+            if curve is not None:
+                # JAX runs the chunk asynchronously, so drawing the curve so far overlaps with it
+                curve.save()
             mean_metrics = {k: float(np.mean(v)) for k, v in chunk_metrics.items()}
             mean_rew = mean_metrics["reward"]
             smooth_rew = mean_rew if smooth_rew is None else 0.95 * smooth_rew + 0.05 * mean_rew
             pbar.set_postfix(format_fn(mean_metrics, smooth_rew))
             pbar.update(chunk_updates * steps_per_update)
+            if curve is not None:
+                curve.add(chunk * chunk_updates * steps_per_update, chunk_metrics, runner_state)
         pbar.close()
+        if curve is not None:
+            curve.save()
         logger.info("%s finished in %.2fs (%d timesteps).", desc, time() - t_start, total_steps)
         return runner_state

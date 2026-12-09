@@ -159,6 +159,12 @@ def parse_arguments(argv=None):
     # Policy checkpoint loading
     rl.add_argument("--load_policy", "--load_rl_policy", type=str, default=None, dest="load_policy",
                     help="Path to saved RL policy (.pkl) or directory to skip training and load policy.")
+    rl.add_argument("--plot_learning_curve", action=argparse.BooleanOptionalAction, default=None,
+                    help="Plot the learning curve during RL training (off by default). After every training chunk, "
+                         "rl_learning_curve.png and rl_learning_curve.csv in the output directory are rewritten with "
+                         "the training reward and losses, how the training episodes ended, and how 1000 "
+                         "deterministic rollouts of the current policy from x0 end. Costs a few percent of the "
+                         "training time; the trained policy is the same.")
 
     # Rollouts
     rl.add_argument("--total_timesteps", type=_positive_int, default=None,
@@ -205,6 +211,12 @@ def parse_arguments(argv=None):
                     help="Distance from the boundaries and obstacles (over --proximity_dims) within which the proximity "
                          "penalty applies: the reward loses proximity_penalty * max(1 - d / proximity_range, 0). "
                          "Default 1.")
+    rl.add_argument("--separation_penalty", type=float, default=None,
+                    help="Multi-agent benchmarks only: penalty per step for agents flying close to each other; the "
+                         "reward loses separation_penalty * max(1 - d / separation_range, 0), with d the distance "
+                         "between the positions of the two closest agents. Default 0 (off).")
+    rl.add_argument("--separation_range", type=_positive_float, default=None,
+                    help="Distance between agents below which the separation penalty applies (default 1).")
 
     # PPO hyperparameters
     rl.add_argument("--ent_coef", type=float, default=None,

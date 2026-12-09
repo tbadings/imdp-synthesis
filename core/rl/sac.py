@@ -6,6 +6,7 @@ import jax.numpy as jnp
 import optax
 
 from .base import BaseRL
+from .env import episode_outcome_counts
 
 
 class SACActor(nn.Module):
@@ -156,7 +157,9 @@ def make_train(env, cfg):
 
         dummy = {k: jnp.zeros(()) for k in ("critic_loss", "actor_loss", "q", "entropy")} | {"alpha": alpha}
         new_t_state, step_metrics = jax.lax.cond(buffer.size >= cfg.warmup_steps, _do_update, lambda ts: (ts, dummy), t_state)
-        return (new_t_state, next_env_states, buffer, rng), {"reward": jnp.mean(rew), **step_metrics}
+        # How episodes end, for the learning curve only (without it, training compiles exactly as before)
+        episodes = episode_outcome_counts(info) if cfg.plot_learning_curve else {}
+        return (new_t_state, next_env_states, buffer, rng), {"reward": jnp.mean(rew), **step_metrics, **episodes}
 
     return (actor_net, critic_net), init_train_state, update_step
 
@@ -191,6 +194,8 @@ class SAC(BaseRL):
             steps_per_update=self.cfg.n_envs,
             num_chunks=50,
             format_fn=format_fn,
+            policy_params=lambda state: state[0].actor.params,
+            seed=seed,
         )
 
         self.params = runner_state[0].actor.params

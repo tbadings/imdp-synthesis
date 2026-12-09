@@ -24,6 +24,11 @@ class RLConfig:
     # Distance (in state units) from the boundaries and obstacles within which the proximity penalty applies: it is
     # proximity_penalty * max(1 - d / proximity_range, 0)
     proximity_range: float = 1.0
+    # Multi-agent benchmarks (whose model lists each agent's position dimensions in POSITION_DIMS): penalty for agents
+    # flying close to each other, separation_penalty * max(1 - d / separation_range, 0) per step, with d the distance
+    # between the positions of the two closest agents. 0 disables it.
+    separation_penalty: float = 0.0
+    separation_range: float = 1.0
 
     # Rollouts
     max_steps: int = 128
@@ -66,6 +71,9 @@ class RLConfig:
 
     # Output and artifact paths
     output_dir: str | Path | None = None
+    # Live learning curve: after every training chunk, rewrite rl_learning_curve.{png,csv} in output_dir (see
+    # core/rl/learning_curve.py). It does not change the trained policy.
+    plot_learning_curve: bool = False
 
     @property
     def rollout_steps(self) -> int:

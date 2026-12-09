@@ -15,6 +15,16 @@ class EnvState(NamedTuple):
     steps: jnp.ndarray
 
 
+# How an episode ends: the keys of the step info that flag it (at most one per step; the first three in the reward's
+# order of priority)
+EPISODE_OUTCOMES = ("goal", "unsafe", "out_of_bounds", "timeout")
+
+
+def episode_outcome_counts(info) -> dict:
+    """Number of the parallel environments whose episode ended in each way at this step, as episodes_<outcome>."""
+    return {f"episodes_{outcome}": jnp.sum(info[outcome], dtype=jnp.int32) for outcome in EPISODE_OUTCOMES}
+
+
 def _in_boxes_jnp(state: jnp.ndarray, boxes: jnp.ndarray) -> jnp.ndarray:
     """Check if state(s) [..., D] fall inside any box [N, 2, D]. Vectorized and branch-free."""
     if boxes.shape[0] == 0:
@@ -95,6 +105,15 @@ class BenchmarkEnv:
             self.crit_low_prox_jnp = jnp.zeros((0, len(prox_dims)), dtype=jnp.float32)
             self.crit_high_prox_jnp = jnp.zeros((0, len(prox_dims)), dtype=jnp.float32)
 
+        # Position dimensions of each agent ([agents, dims]), for the separation penalty (None when it is off)
+        self.agent_position_dims_jnp = None
+        if cfg.separation_penalty:
+            position_dims = getattr(model, "POSITION_DIMS", None)
+            if position_dims is None or len(position_dims) < 2:
+                raise ValueError("separation_penalty needs a benchmark with several agents, whose position dimensions "
+                                 "the model lists in POSITION_DIMS.")
+            self.agent_position_dims_jnp = jnp.asarray(position_dims, dtype=jnp.int32)
+
     def normalize_obs(self, state: jnp.ndarray) -> jnp.ndarray:
         """Scale continuous state to [-1, 1]."""
         return 2.0 * (state - self.obs_low_jnp) / (self.obs_high_jnp - self.obs_low_jnp) - 1.0
@@ -119,6 +138,13 @@ class BenchmarkEnv:
         delta = jnp.maximum(0.0, jnp.maximum(self.crit_low_prox_jnp - s_exp, s_exp - self.crit_high_prox_jnp))
         crit_dist = jnp.min(jnp.linalg.norm(delta, axis=-1), axis=-1)
         return jnp.minimum(d_b, crit_dist)
+
+    def min_agent_distance(self, state: jnp.ndarray) -> jnp.ndarray:
+        """Distance between the positions of the two closest agents (needs agent_position_dims_jnp)."""
+        positions = state[..., self.agent_position_dims_jnp]  # [..., agents, dims]
+        distances = jnp.linalg.norm(positions[..., :, None, :] - positions[..., None, :, :], axis=-1)
+        agents = self.agent_position_dims_jnp.shape[0]
+        return jnp.min(jnp.where(jnp.eye(agents, dtype=bool), jnp.inf, distances), axis=(-2, -1))
 
 
     def reset_region(self, rng: jax.Array) -> tuple[jnp.ndarray, jnp.ndarray, jax.Array]:
@@ -172,10 +198,14 @@ class BenchmarkEnv:
             min_dist = self.min_distance_to_boundary(next_state)
             proximity_penalty = self.cfg.proximity_penalty * jnp.maximum(1.0 - min_dist / self.cfg.proximity_range, 0.0)
 
+            step_reward = -self.cfg.per_step_cost - dist - proximity_penalty
+            if self.agent_position_dims_jnp is not None:  # (without it, the reward compiles exactly as before)
+                closeness = jnp.maximum(1.0 - self.min_agent_distance(next_state) / self.cfg.separation_range, 0.0)
+                step_reward = step_reward - self.cfg.separation_penalty * closeness
             reward = jnp.select(
                 [in_goal, in_critical, out_of_bounds],
                 [self.cfg.goal_reward, self.cfg.unsafe_penalty, self.cfg.out_of_bounds_penalty],
-                default=-self.cfg.per_step_cost - dist - proximity_penalty,
+                default=step_reward,
             )
 
             terminated = in_goal | in_critical | out_of_bounds
@@ -191,6 +221,11 @@ class BenchmarkEnv:
             info = {
                 "terminated": terminated,
                 "next_obs": self.normalize_obs(next_state),
+                # How the episode ended, if it did (EPISODE_OUTCOMES)
+                "goal": in_goal,
+                "unsafe": in_critical & ~in_goal,
+                "out_of_bounds": out_of_bounds & ~(in_goal | in_critical),
+                "timeout": truncated & ~terminated,
             }
             return final_obs, next_s, reward, done, info
 
