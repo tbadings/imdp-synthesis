@@ -1,5 +1,6 @@
 # One module per system, holding its dynamics and its benchmarks
-from math import prod
+from itertools import product
+from math import ceil, floor, log, prod
 
 import numpy as np
 
@@ -26,9 +27,12 @@ BENCHMARKS.update(LOGRASM_BENCHMARKS)
 
 def _fit_grid_budget(default_counts, budget):
 	'''
-	Scale each grid dimension proportionally and round to the nearest integer.
+	Scale each grid dimension proportionally, and round the scaled counts down or up such that their product is as
+	close as possible (in ratio) to the budget. Dimensions with the same default count are rounded alike, which keeps
+	symmetric grids symmetric. (Rounding each dimension to the nearest integer instead can miss the budget by up to
+	~50% with many dimensions of few cells.)
 	'''
-	
+
 	if budget <= 0:
 		raise ValueError("Partition budgets must be positive.")
 
@@ -39,7 +43,15 @@ def _fit_grid_budget(default_counts, budget):
 		return [1] * len(defaults)
 
 	scale = (budget / prod(defaults)) ** (1 / len(defaults))
-	counts = [max(1, round(count * scale)) for count in defaults]
+	sizes = sorted(set(defaults.tolist()))
+	options = [sorted({max(1, floor(size * scale)), max(1, ceil(size * scale))}) for size in sizes]
+	best_error, counts = None, None
+	# On a tie, the first (smallest) candidate wins
+	for rounded in product(*options):
+		candidate = [dict(zip(sizes, rounded))[count] for count in defaults.tolist()]
+		error = abs(log(prod(candidate) / budget))
+		if best_error is None or error < best_error:
+			best_error, counts = error, candidate
 
 	return counts
 
