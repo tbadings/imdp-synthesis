@@ -172,13 +172,47 @@ def test_svmdp_finite_monotone_and_converges(svmdp_case):
         # More steps can only help to reach the goal, up to the unbounded-horizon value
         assert np.all(np.diff(np.stack([V_by_horizon[N] for N in (1, 3, 10, 400)]), axis=0) >= -ATOL)
         svmdp.interval_lb, svmdp.interval_ub, svmdp.box_probs = (a.copy() for a in arrays)
-        V_inf, _ = SVMDP_DP(args=args, svmdp=svmdp, s0=s0, max_iterations=10000, epsilon=1e-7)
+        V_inf, _, V_inf_upper, termination = SVMDP_DP(args=args, svmdp=svmdp, s0=s0, max_iterations=10000,
+                                                      epsilon=1e-7)
+        assert termination == 'converged'
+        assert np.all(V_inf <= V_inf_upper + ATOL)
         assert np.all(V_by_horizon[10] <= V_inf + 1e-4)
         np.testing.assert_allclose(V_by_horizon[400], V_inf, atol=1e-3)
     else:
         # Staying safe for more steps can only be harder
         assert np.all(np.diff(np.stack([V_by_horizon[N] for N in (1, 3, 10, 400)]), axis=0) <= ATOL)
 
+
+
+@pytest.mark.parametrize('policy_iteration', [False, True])
+def test_svmdp_timeout_stops_with_sound_bounds(svmdp_case, policy_iteration):
+    """A timeout that has passed before the first improvement sweep stops the unbounded-horizon DP there: the upper
+    bound is still the initial 1 on the states to update, and the lower bound lies between its initial and its
+    converged value (policy iteration evaluates the initial policy before the check)."""
+    from core.abstraction.svmdp.dynprog import SVMDP_DP
+
+    spec, args, model, partition, svmdp, arrays = svmdp_case
+    if spec != REACH_AVOID:
+        pytest.skip('The unbounded-horizon DP solves reach-avoid specifications only')
+    s0 = partition.x2state(model.x0.lower)[0]
+    V_init, fixed = initial_values(svmdp.goal_regions, svmdp.critical_regions, spec)
+
+    def run(**kwargs):
+        svmdp.interval_lb, svmdp.interval_ub, svmdp.box_probs = (a.copy() for a in arrays)
+        return SVMDP_DP(args=args, svmdp=svmdp, s0=s0, max_iterations=10000, epsilon=1e-7,
+                        policy_iteration=policy_iteration, **kwargs)
+
+    V, _, V_upper, termination = run()
+    V_to, policy_to, V_upper_to, termination_to = run(timeout=1e-9)
+    assert termination == 'converged' and termination_to == 'timeout'
+
+    assert np.all(V_upper_to[:-1][~fixed] == 1)
+    np.testing.assert_array_equal(V_upper_to[:-1][fixed], V_init[fixed])
+    assert np.all(V_init - ATOL <= V_to[:-1]) and np.all(V_to <= V + ATOL)
+    assert np.all(V_upper <= V_upper_to + ATOL)
+    if not policy_iteration:
+        np.testing.assert_allclose(V_to[:-1], V_init, atol=ATOL)
+    assert np.all(policy_to[:-1][fixed] == -1) and np.all(policy_to[:-1][~fixed] >= 0)
 
 def test_svmdp_monte_carlo_respects_bound(svmdp_case):
     spec, args, model, partition, svmdp, arrays = svmdp_case

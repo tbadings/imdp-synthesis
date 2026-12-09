@@ -3,7 +3,7 @@ Experiment: exploratory comparison to RRT-based tube construction (appendix of t
 
 Kinodynamic RRT (Main_SVMDP.py --rrt, core/rrt.py) replaces RL for finding the active states: the tube is every cell
 within a radius beta (in cells, per dimension) of the planned path, with all discrete actions enabled. Runs Quadcopter2D
-(called Drone4D in the paper) and Dubins4D for several radii over 5 seeds, logged to experiments/RRT. The RRT tree
+(called Quadcopter4D in the paper) and Dubins4D for several radii over 5 seeds, logged to experiments/RRT. The RRT tree
 depends only on the seed, not on the radius.
 
 `python experiments/ICLR_RRT.py` runs the experiment; `python experiments/ICLR_RRT.py --table [LOG_DIR]` only writes
@@ -34,14 +34,15 @@ RRT_SETTINGS = {
     "rrt_clearance": [2],
 }
 
-# Per benchmark: its label in the paper, the label of its table, and the tube radii (the state inflation beta)
+# Per benchmark: its label in the paper, the LaTeX label of its table and the file name of its RRT figure (both as in
+# the paper, which still uses the old name Drone4D in them), and the tube radii (the state inflation beta)
 BENCHMARKS = {
     "Quadcopter2D": {
-        "label": "Drone4D", "table": "tab:rrt-drone4d",
+        "label": "Quadcopter4D", "table": "tab:rrt-drone4d", "figure": "Drone4D_RRT.pdf",
         "radii": [(4, 2, 4, 2), (5, 3, 5, 3), (6, 4, 6, 4), (7, 5, 7, 5), (8, 6, 8, 6)],
     },
     "Dubins4D": {
-        "label": "Dubins4D", "table": "tab:rrt-dubins4d",
+        "label": "Dubins4D", "table": "tab:rrt-dubins4d", "figure": "Dubins4D_RRT.pdf",
         "radii": [(5, 5, 5, 5), (6, 6, 6, 6), (7, 7, 7, 7), (8, 8, 8, 8), (9, 9, 9, 9), (10, 10, 10, 10)],
     },
 }
@@ -218,8 +219,8 @@ def write_tables(log_dir: Path = LOG_DIR, out_path: Path = TABLE, q1_dir: Path =
             warnings.append(f"{name}: no RRT run with seed {FIGURE_SEED} for the figure")
         else:
             FIGURES.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(Path(log_dir) / figure["run"] / "rrt_tree.pdf", FIGURES / f"{benchmark['label']}_RRT.pdf")
-            print(f"Wrote {FIGURES / (benchmark['label'] + '_RRT.pdf')} (from {figure['run']})")
+            shutil.copyfile(Path(log_dir) / figure["run"] / "rrt_tree.pdf", FIGURES / benchmark['figure'])
+            print(f"Wrote {FIGURES / benchmark['figure']} (from {figure['run']})")
 
     text = "\n".join(tables)
     out_path = Path(out_path)

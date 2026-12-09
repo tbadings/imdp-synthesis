@@ -6,6 +6,11 @@ Experiment Q1, fixed budget: the dense baseline of each benchmark under a fixed 
 (tab:fixed_budget_results, to tables_Q1/fixed_budget.tex) from the run summaries in LOG_DIR (default
 experiments/Q1-fixed-budget). Its numbers are rounded as in Table 1 (ICLR_Q1.py).
 
+The reach-avoid probability in the table is the upper bound that the dynamic program computes in the initial states
+(optimal_value_upper in the run's summary), not the certified lower bound (optimal_value) that Table 1 reports. This
+gives the dense baseline a slight advantage: it is at least the lower bound that its abstraction would certify if the
+DP ran to the end, and only up to --epsilon above it when the DP converged.
+
 The RL settings (PPO training, reward function, and the tube around the rollouts) live in
 each benchmark's `rl_config` in `benchmarks/`; only what is not benchmark-specific is passed
 here. Any RL option can still be overridden for all runs by adding e.g. "--total_timesteps",
@@ -57,7 +62,8 @@ HEADER = r"""\begin{table*}[t!]
 \centering
 \caption{State-action dimensions $(d,m)$, abstraction sizes, and reach-avoid probabilities for \emph{dense abstractions with a fixed budget} for the number of state-action pairs.
 The budget is chosen to match the size of the learning-guided abstractions in \cref{tab:main_results} as closely as possible.
-\emph{`Default actions'} uses the original action grid of the dense abstraction, whereas \emph{`num. RL actions'} uses the same number of actions per state (listed in the respective column) as our learning-guided abstractions in \cref{tab:main_results}.}
+\emph{`Default actions'} uses the original action grid of the dense abstraction, whereas \emph{`num. RL actions'} uses the same number of actions per state (listed in the respective column) as our learning-guided abstractions in \cref{tab:main_results}.
+To favor the dense abstractions, we report the upper bound on their reach-avoid probability computed by RPI, instead of the lower bound.}
 \label{tab:fixed_budget_results}
 
 \resizebox{\textwidth}{!}{%
@@ -83,7 +89,10 @@ def write_table(log_dir: Path = LOG_DIR, out_path: Path = TABLE) -> str:
 
     Per benchmark, the table has its two dense runs under its budget: with the benchmark's own actions (no
     --fix_num_actions), and with 'actions' actions per state. As in the paper, each row is preceded by a comment with
-    its run and exact values, and the empirical reach-avoid probability is a commented-out column. Runs are identified by
+    its run and exact values, and the empirical reach-avoid probability is a commented-out column. The reach-avoid
+    probability is the run's upper bound (see the module docstring); a run without one (from before it was logged)
+    gives its lower bound, and a run whose DP did not converge is reported, as its upper bound may be loose. Runs are
+    identified by
     the arguments in their summaries; if a configuration was run more than once, the most recent run is used. Missing
     runs are reported, and give dashes.
     """
@@ -113,12 +122,24 @@ def write_table(log_dir: Path = LOG_DIR, out_path: Path = TABLE) -> str:
                 lines.append(f"{prefix}{method} & {DASH} & {DASH} & {DASH} & {DASH} % & {DASH}")
             else:
                 empirical = run.get("empirical_satprob") or None
+                upper = run.get("optimal_value_upper") or None
+                termination = run.get("dp_termination") or None
                 lines.append(f"% Source: {run['run']}; exact states={run['abstraction_states']}, "
                              f"actions={run['abstraction_actions']}, state-actions={run['abstraction_state-actions']}, "
-                             f"optimal={run['optimal_value']}, empirical={empirical}")
+                             f"optimal={run['optimal_value']}, upper={upper}, dp_termination={termination}, "
+                             f"empirical={empirical}")
+                if upper is None:
+                    warnings.append(f"{run['run']}: no upper bound in its summary (older code); the table gives its "
+                                    f"lower bound")
+                    lines.append("% Lower bound: the run has no upper bound")
+                elif termination != "converged":
+                    warnings.append(f"{run['run']}: the DP stopped with termination '{termination}', so its upper "
+                                    f"bound ({float(upper):.6f}, lower bound {float(run['optimal_value']):.6f}) may be "
+                                    f"loose")
+                bound = float(upper if upper is not None else run['optimal_value'])
                 lines.append(f"{prefix}{method} & {scientific(int(run['abstraction_states']))} & "
                              f"${run['abstraction_actions']}$ & {scientific(int(run['abstraction_state-actions']))} & "
-                             f"{percentage(float(run['optimal_value']))} % & "
+                             f"{percentage(bound)} % & "
                              f"{DASH if empirical is None else percentage(float(empirical))}")
             lines.append(r" \\")
     table = "\n".join(lines) + "\n" + FOOTER

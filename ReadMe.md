@@ -99,7 +99,7 @@ Differences from the IMDP path:
 - It always uses its own JAX dynamic programming, so `--solver` is ignored.
 - `--sweep_order {trajectory,random}` sets the order of the state sweeps. The default `trajectory` sweeps states nearest the goal along the RL rollouts first. Dense runs always use a random order.
 - `--no-mc_simulations` skips Monte Carlo validation, for example in parameter sweeps.
-- It writes a `summary.csv` with timings, abstraction size, the optimal value, and the empirical satisfaction probability.
+- It writes a `summary.csv` with timings, abstraction size, the lower and upper bounds on the optimal value, and the empirical satisfaction probability.
 
 ```bash
 python Main_SVMDP.py --model Quadcopter2D --algo ppo --satprob 0.99
@@ -125,7 +125,7 @@ How a finite horizon is solved:
 
 - **Backward induction.** Every step reads only the values of the previous step, so after `k` steps the value is exactly the `k`-step value. Both paths have their own solver for this: `SVMDP_DP_finite` in `core/abstraction/svmdp/dynprog.py` and `RVI_JAX_finite` in `core/abstraction/imdp/rvi_jax.py`. The unbounded-horizon solvers update the values in place, which carries value over several steps within one sweep, so they cannot simply be stopped after `N` sweeps.
 - **Time-dependent policy.** The policy has one row per time step, of shape `[N, num_states]`. The Monte Carlo validation simulates exactly `N` steps.
-- **Options that do not apply.** `--policy_iteration`, `--sweep_order`, and `--satprob` are ignored.
+- **Options that do not apply.** `--policy_iteration`, `--sweep_order`, `--satprob`, and `--dp_timeout` are ignored.
 
 Restrictions:
 
@@ -211,6 +211,7 @@ Unless marked otherwise, options apply to both entrypoints. Run `python Main_SVM
 - `--horizon N`: finite horizon of the specification; overrides the benchmark's `horizon` (see [Specifications](#specifications)).
 - `--policy_iteration` / `--no-policy_iteration`: robust policy iteration (default) or robust value iteration.
 - `--satprob`: stop synthesis once the value in the initial state (the minimum over a set of initial states) reaches this bound (default `1`, i.e. run to convergence).
+- `--dp_timeout`: *SVMDP only.* Time limit of synthesis in seconds (default `10800`, i.e. 3 hours; `inf` for no limit). It is checked before each improvement sweep, so synthesis can overrun it by up to one iteration; it then stops and reports the lower and upper bounds reached so far. Ignored for a finite horizon, with a warning if it was set to another value than the default.
 - `--solver {jax,storm}`: *IMDP only.*
 - `--sweep_order {trajectory,random}`: *SVMDP only.*
 
@@ -276,7 +277,7 @@ Depending on the entrypoint, benchmark, and options, that directory may contain:
 - `run_<timestamp>.log`: full log output.
 - `rl_policy.pkl`: the trained RL policy (sparse runs).
 - `rl_trajectories.{png,pdf}`: RL evaluation rollouts. With `--plot_SA_tube`, also `rl_trajectories_active_states.{png,pdf}`.
-- `summary.csv` (SVMDP only): the run's arguments (for a run from a checkpoint, those of the run that made the checkpoint) and the initial states `x0` as `[lower, upper]` (for a union of boxes, a list of them), followed by the RL, abstraction, and synthesis times; number of states, actions, and state-action pairs; the bound in the initial state (`optimal_value`; for a set of initial states, the minimum over its cells); empirical satisfaction probability. The specification and horizon are in the log (`- Specification: ...`).
+- `summary.csv` (SVMDP only): the run's arguments (for a run from a checkpoint, those of the run that made the checkpoint) and the initial states `x0` as `[lower, upper]` (for a union of boxes, a list of them), followed by the RL, abstraction, and synthesis times; number of states, actions, and state-action pairs; the lower bound in the initial state (`optimal_value`; for a set of initial states, the minimum over its cells) and the DP's upper bound on it (`optimal_value_upper`; equal to `optimal_value` for a finite horizon, and only tight when the DP stopped on `--epsilon` rather than `--satprob`, `--dp_max_iterations` or `--dp_timeout`); why the DP stopped (`dp_termination`: `converged` when the gap at the initial state fell below `--epsilon`, `threshold_reached` for `--satprob`, `timeout` for `--dp_timeout`, `max_iterations` for `--dp_max_iterations`, and `horizon_reached` for a finite horizon); empirical satisfaction probability. The specification and horizon are in the log (`- Specification: ...`).
 - `values_per_step.csv` (finite horizon only): the value in the initial state with `k` steps remaining, for `k = 0, ..., N`.
 - `checkpoint.pkl` (with `--save_checkpoint`).
 - Heatmaps of the synthesized values, and trajectory plots of the Monte Carlo traces.

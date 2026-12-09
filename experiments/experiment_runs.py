@@ -99,11 +99,11 @@ def _run(args: list, timeout: float | None) -> int | None:
             process.wait()
 
 
-def run_queue(runs: list[tuple[str, list]], timeout: float | None = 5 * 3600) -> None:
+def run_queue(runs: list[tuple[str, list]], timeout: float | None = 6 * 3600) -> None:
     """
     Run Main_SVMDP.py from the repository root with the arguments of each (label, arguments) pair in turn, then list
     the failed runs and exit with code 1 if there are any. A run that takes longer than `timeout` seconds (wall-clock,
-    including JIT compilation; default 5 hours; None: no limit) is killed and counts as failed. With --list as the
+    including JIT compilation; default 6 hours; None: no limit) is killed and counts as failed. With --list as the
     script's argument, only print the runs.
     """
     options = sys.argv[1:]

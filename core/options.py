@@ -1,6 +1,8 @@
 import argparse
 import warnings
 
+DP_TIMEOUT_DEFAULT = 3 * 3600  # Default time limit of unbounded-horizon SVMDP synthesis, in seconds
+
 
 def _nonnegative_int(value: str) -> int:
     parsed = int(value)
@@ -13,6 +15,13 @@ def _positive_int(value: str) -> int:
     parsed = int(value)
     if parsed <= 0:
         raise argparse.ArgumentTypeError('Expected a positive integer.')
+    return parsed
+
+
+def _positive_float(value: str) -> float:
+    parsed = float(value)
+    if not parsed > 0:
+        raise argparse.ArgumentTypeError('Expected a positive number.')
     return parsed
 
 
@@ -43,10 +52,15 @@ def parse_arguments(argv=None):
     parser.add_argument('--satprob', type=float, default=1,
                         help="Lower bound on the satisfaction probability to synthesize a policy for (if <1, then the policy synthesis is terminated once the bound is met).")
     parser.add_argument('--epsilon', type=_probability, default=1e-3,
-                        help="Initial-state gap tolerance for unbounded-horizon SVMDP synthesis (default 1e-6).")
+                        help="Initial-state gap tolerance for unbounded-horizon SVMDP synthesis.")
     parser.add_argument('--dp_max_iterations', type=_positive_int, default=10000,
                         help="Maximum number of iterations of unbounded-horizon SVMDP synthesis (policy or value "
                              "iteration); it stops there even if the gap at the initial state is above --epsilon.")
+    parser.add_argument('--dp_timeout', type=_positive_float, default=DP_TIMEOUT_DEFAULT,
+                        help="Time limit in seconds of unbounded-horizon SVMDP synthesis (default: "
+                             f"{DP_TIMEOUT_DEFAULT} s.; pass inf for no limit). It is checked before each improvement "
+                             "sweep, so synthesis can overrun it by up to one iteration; it then stops with the bounds "
+                             "reached so far. Ignored for a finite horizon.")
     parser.add_argument('--horizon', type=_positive_int, default=None,
                         help="Finite horizon (number of steps) of the specification. Overrides the benchmark's "
                              "`horizon`; if neither is set, the horizon is unbounded. Safety specifications "

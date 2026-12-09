@@ -59,20 +59,21 @@ LOG_DIR = ROOT / OUTPUT_ROOT
 TABLE = ROOT / "tables_Q1" / "main_results.tex"
 
 # The labels in the paper of the benchmarks in Table 1 (also used by the fixed-budget table); a benchmark without one
-# is labelled by its name. The paper still calls the quadcopters Drone4D and Drone6D.
+# is labelled by its name. The paper calls Quadcopter2D and Quadcopter3D by their state dimension: Quadcopter4D and
+# Quadcopter6D (formerly Drone4D and Drone6D).
 LABELS = {
     'MountainCar':          r"\textbf{MountainCar}",
     'Pendulum':             r"\textbf{Pendulum}",
     'Dubins3D':             r"\textbf{Dubins3D}",
     'CartPole':             r"\textbf{CartPole}",
-    'CartPole_hard':        r"\shortstack[l]{\textbf{CartPole}\\(hard)}",
+    'CartPole_hard':        r"\shortstack[l]{\textbf{CartPole}\\(+obstacle)}",
     'Dubins4D':             r"\textbf{Dubins4D}",
-    'Quadcopter2D':         r"\textbf{Drone4D}",
-    'Quadcopter2D_damping': r"\shortstack[l]{\textbf{Drone4D}\\(+damping)}",
-    'Quadcopter2D_battery': r"\shortstack[l]{\textbf{Drone4D}\\(+batt.+damp.)}",
-    'Quadcopter2D_2agent':  r"\shortstack[l]{\textbf{Drone4D}\\(2 agents)}",
-    'Quadcopter3D':         r"\textbf{Drone6D}",
-    'Quadcopter3D_battery': r"\shortstack[l]{\textbf{Drone6D}\\(+battery)}",
+    'Quadcopter2D':         r"\textbf{Quadcopter4D}",
+    'Quadcopter2D_damping': r"\shortstack[l]{\textbf{Quadcopter4D}\\(+damping)}",
+    'Quadcopter2D_battery': r"\shortstack[l]{\textbf{Quadcopter4D}\\(+batt.+damp.)}",
+    'Quadcopter2D_2agent':  r"\shortstack[l]{\textbf{Quadcopter4D}\\(2 agents)}",
+    'Quadcopter3D':         r"\textbf{Quadcopter6D}",
+    'Quadcopter3D_battery': r"\shortstack[l]{\textbf{Quadcopter6D}\\(+battery)}",
 }
 # The order of the benchmarks in Table 1, with the LaTeX comment before their rows (or None). Benchmarks of BENCHMARKS
 # not listed here follow at the end of the table.
@@ -83,10 +84,10 @@ TABLE_ROWS = {
     'CartPole': "% d = 4",
     'CartPole_hard': None,
     'Dubins4D': None,
-    'Quadcopter2D': "% Drone4D and its variations",
+    'Quadcopter2D': "% Quadcopter4D and its variations",
     'Quadcopter2D_damping': None,
     'Quadcopter2D_battery': None,
-    'Quadcopter3D': "% Drone6D and its variations",
+    'Quadcopter3D': "% Quadcopter6D and its variations",
     'Quadcopter3D_battery': None,
     'Quadcopter2D_2agent': "% d = 8",
 }

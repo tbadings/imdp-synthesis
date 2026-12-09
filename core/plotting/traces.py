@@ -14,6 +14,8 @@ from core.plotting.utils import (
 
 logger = logging.getLogger(__name__)
 
+DEBUG = False
+
 def _format_state_label_math(var_name):
     # LaTeX format state name
     if not var_name:
@@ -201,8 +203,9 @@ def plot_traces(args, stamp, idx_show, partition, model, traces, line=True, num_
         t = np.array(trace['x'])[:, [i1, i2]]
         if len(t) < 2:
             continue
-        
-        print(f'- Trace {i}, number of steps: {len(t)}, start: {t[0]}, end: {t[-1]}', flush=True)
+
+        if DEBUG:
+            print(f'- Trace {i}, number of steps: {len(t)}, start: {t[0]}, end: {t[-1]}', flush=True)
 
         if line:
             pts = _smooth_trace_2D(t)

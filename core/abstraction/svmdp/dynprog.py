@@ -201,7 +201,8 @@ def SVMDP_DP(
     BATCH_SIZE: int = 1000,
     policy_iteration: bool = False,
     max_eval_it: int = 50,
-) -> Tuple[np.ndarray, np.ndarray]:
+    timeout: Optional[float] = None,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, str]:
 
     """
     Robust value iteration for set-valued MDPs.
@@ -221,10 +222,16 @@ def SVMDP_DP(
     :param BATCH_SIZE: Batch size for state updates
     :param policy_iteration: Whether to use policy iteration instead of value iteration
     :param max_eval_it: Maximum number of evaluation iterations
-    :return: Tuple of (values, policy_labels) where policy_labels[s] is the global action ID chosen for state s, or -1
+    :param timeout: Optional time limit in seconds, counted from the call. It is checked before each improvement
+        sweep, so the DP can overrun it by up to one iteration; it then stops with the bounds reached so far.
+    :return: Tuple of (values, policy_labels, values_upper, termination): the lower bounds on the state values,
+        policy_labels[s] the global action ID chosen for state s (or -1), the upper bounds on the state values, and
+        why the DP stopped: 'converged' (gap below epsilon), 'threshold_reached' (lower bound reached args.satprob),
+        'timeout' or 'max_iterations'. The upper bounds are only tight when it converged.
     """
 
     start_time = time.time()
+    deadline = None if timeout is None else start_time + timeout
     grid = svmdp.grid
 
     # Count the total number of actions. A_id is a single shared list of action ids:
@@ -299,9 +306,19 @@ def SVMDP_DP(
     logger.info(f'- SVMDP defined (took {time.time() - start_time:.3f}s)')
     start_time = time.time()
 
+    def timeout_message(iteration):
+        '''Why the DP stops, if the timeout is reached before the improvement sweep of this iteration.'''
+        if deadline is None or time.time() < deadline:
+            return None
+        return (f'Timeout of {timeout:g}s reached after {iteration} improvement sweeps; stopping with the bounds '
+                f'reached so far')
+
     satprob = args.satprob
     Vs = _read_lower(W, pos_update)  # Lower bounds of the updated states, for the convergence checks
-    stop_message = None  # Why the DP stopped; logged after the progress bar is closed
+    # Why the DP stopped (returned), and the message that says so (logged after the progress bar is closed)
+    termination = 'max_iterations'
+    stop_message = (f'Stopped at max_iterations={max_iterations} before reaching satprob={satprob} or a gap below '
+                    f'epsilon={epsilon}')
     pbar = tqdm(desc='Iteration', total=None, unit='it', dynamic_ncols=True, leave=True)
     if not policy_iteration:
         # Value iteration
@@ -311,17 +328,23 @@ def SVMDP_DP(
             pbar.set_postfix({v_s0_name: f'[{v_s0:.8f}, {v_s0_upper:.8f}]', 'v_avg': f'{float(jnp.mean(Vs)):.8f}',
                               'gap': f'{gap:.8f}'})
 
+            if (message := timeout_message(iteration)) is not None:
+                termination, stop_message = 'timeout', message
+                break
+
             # Policy evaluation + improvement (later batches see earlier updates)
             W = improvement_sweep(W)
             Vs = _read_lower(W, pos_update)
 
             v_s0, _, gap = _initial_bounds(W, pos_s0).tolist()
             if v_s0 >= satprob:
+                termination = 'threshold_reached'
                 stop_message = f'Threshold reached: {v_s0_name}={v_s0:.8f} >= {satprob} after {iteration + 1} iterations'
                 break
 
             # Check convergence
             if gap < epsilon:
+                termination = 'converged'
                 stop_message = f'Converged after {iteration + 1} iterations (gap at s0: {gap:.2e} < epsilon={epsilon})'
                 break
 
@@ -378,30 +401,40 @@ def SVMDP_DP(
 
                 i += 1
 
+            if (message := timeout_message(iteration)) is not None:
+                termination, stop_message = 'timeout', message
+                break
+
             # Policy improvement (backs up both bounds)
             W = improvement_sweep(W)
             Vs = _read_lower(W, pos_update)
 
             v_s0, _, gap = _initial_bounds(W, pos_s0).tolist()
             if v_s0 >= satprob:
+                termination = 'threshold_reached'
                 stop_message = f'Threshold reached: {v_s0_name}={v_s0:.8f} >= {satprob} after {iteration + 1} iterations'
                 break
 
             if gap < epsilon:
+                termination = 'converged'
                 stop_message = f'Converged after {iteration + 1} iterations (gap at s0: {gap:.2e} < epsilon={epsilon})'
                 break
 
     pbar.close()
-    if stop_message is not None:
-        logger.info(stop_message)
+    # Both bounds are monotone over the sweeps (the lower bound rises from below, the upper bound falls from 1),
+    # so on a timeout the current values are the best bounds reached so far
+    if termination in ('timeout', 'max_iterations'):
+        logger.warning(stop_message)
     else:
-        logger.warning('Stopped at max_iterations=%d before reaching satprob=%s or a gap below epsilon=%s',
-                       max_iterations, satprob, epsilon)
+        logger.info(stop_message)
 
     # Values of the partition states, and of the absorbing state (0)
     values = np.zeros(svmdp.nr_states, dtype=args.floatprecision)
-    values[:-1] = np.asarray(_read_lower(W, jnp.asarray(grid.state_pos)))
-    logger.info('Bounds at %s: lower=%.8f, upper=%.8f', s0_name, values[s0].min(), float(jnp.min(W[pos_s0, 1])))
+    values_upper = np.zeros(svmdp.nr_states, dtype=args.floatprecision)
+    W_states = np.asarray(_read(W, jnp.asarray(grid.state_pos)))
+    values[:-1], values_upper[:-1] = W_states[:, 0], W_states[:, 1]
+    del W_states
+    logger.info('Bounds at %s: lower=%.8f, upper=%.8f', s0_name, values[s0].min(), values_upper[s0].min())
 
     # The successor arrays are not used after the DP; release them (they are also left out of checkpoints)
     svmdp.interval_lb = svmdp.interval_ub = svmdp.box_probs = None
@@ -415,7 +448,7 @@ def SVMDP_DP(
 
     logger.info(f'- Policy synthesis finished (took {time.time() - start_time:.3f}s)\n')
 
-    return values, policy_labels
+    return values, policy_labels, values_upper, termination
 
 
 def SVMDP_DP_finite(

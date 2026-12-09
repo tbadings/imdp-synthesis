@@ -17,16 +17,16 @@ from statistics import mean
 
 from experiment_runs import ROOT, load_benchmark, read_runs, run_queue
 
-# Per benchmark, in the order of the runs and of the table's panels: its label in the paper (which still calls
-# Quadcopter2D Drone4D), and the state inflations beta (one per state dimension) of its runs
+# Per benchmark, in the order of the runs and of the table's panels: its label in the paper (which calls
+# Quadcopter2D Quadcopter4D), and the state inflations beta (one per state dimension) of its runs
 BENCHMARKS = {
     "Dubins3D":     {"label": "Dubins3D", "inflation_rates": [(1, 1, 1), (3, 3, 3), (5, 5, 5), (7, 7, 7)]},
-    "Quadcopter2D": {"label": "Drone4D", "inflation_rates": [(1, 1, 1, 1), (2, 1, 2, 1), (4, 2, 4, 2), (6, 3, 6, 3)]},
+    "Quadcopter2D": {"label": "Quadcopter4D", "inflation_rates": [(1, 1, 1, 1), (2, 1, 2, 1), (4, 2, 4, 2), (6, 3, 6, 3)]},
 }
 # Numbers of active actions per state kappa of the runs of each benchmark
 ACTIVE_ACTIONS = [1, 4, 9, 16, 25]
 # Seeds of the runs of every beta and kappa; the table gives the mean bound over them
-SEEDS = range(5)
+SEEDS = range(1)
 
 # Folder of the runs' output folders, relative to the repository root
 OUTPUT_ROOT = "experiments/Q2"
