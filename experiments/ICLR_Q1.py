@@ -33,7 +33,7 @@ BENCHMARKS = {
     # 'Quadcopter3D':             {'args': ["--model", "Quadcopter3D"], 'dense': False},
     # 'Quadcopter2D_battery':     {'args': ["--model", "Quadcopter2D_battery", "--damping", 0.1], 'dense': True},
     # 'Quadcopter3D_battery':     {'args': ["--model", "Quadcopter3D_battery", "--damping", 0, "--compress_frs"], 'dense': False},
-    'Quadcopter2D_2agent':      {'args': ["--model", "Quadcopter2D_2agent_C", "--compress_frs", "plot_learning_curve"], 'dense': False},
+    'Quadcopter2D_2agent':      {'args': ["--model", "Quadcopter2D_2agent_C", "--compress_frs", "--plot_learning_curve"], 'dense': False},
 }
 
 # Folder of the runs' output folders, relative to the repository root
