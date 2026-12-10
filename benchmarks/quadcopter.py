@@ -467,7 +467,7 @@ class Quadcopter2D_2agent_base(QuadcopterDynamics_2agent):
         # of the SAC runs of 2026-11-24/25 that certified V(s0) ~ 0.999 (seeds 0-4).
         self.rl_config = RLConfig(
             rl_algo="ppo",
-            total_timesteps=5000000,
+            total_timesteps=10000000,
             RL_actions_per_state=3**4,
             inflation_rate=[(-3, 3), (-1, 1), (-3, 3), (-1, 1), (-3, 3), (-1, 1), (-3, 3), (-1, 1)],
                         # [(-4, 4), (-2, 2), (-4, 4), (-2, 2), (-4, 4), (-2, 2), (-4, 4), (-2, 2)],
