@@ -1,5 +1,5 @@
 import logging
-from functools import partial
+from functools import partial, wraps
 import numpy as np
 from tqdm import tqdm
 import jax
@@ -17,6 +17,27 @@ logger = logging.getLogger(__name__)
 # XLA:CPU hands the minima to a YNNPACK fusion, which keeps the V gather from fusing into them: every batch
 # then writes out and reads back all values of its union boxes. Without it the DP is ~3x faster.
 _COMPILER_OPTIONS = {'xla_cpu_experimental_ynn_fusion_type': ''}
+
+
+def _value_dtype(args):
+    '''Float type of the values of the dynamic program: float64 with --dp_float64, else args.floatprecision.'''
+    return np.float64 if getattr(args, 'dp_float64', False) else args.floatprecision
+
+
+def _dp_precision(dp):
+    '''
+    Run a dynamic program in the precision that args.dp_float64 asks for. With it, 64-bit JAX types are enabled for the
+    duration of the call only (without them, JAX would truncate the float64 values to float32), so the rest of the run
+    stays 32-bit. The successor arrays of the abstraction stay float32; the backups cast their probabilities to the
+    float type of the values, which is exact.
+    '''
+    @wraps(dp)
+    def wrapper(args, *a, **k):
+        if not getattr(args, 'dp_float64', False):
+            return dp(args, *a, **k)
+        with jax.enable_x64(True):
+            return dp(args, *a, **k)
+    return wrapper
 
 
 def _interval_minima(values, starts, lengths, axis, width):
@@ -77,8 +98,8 @@ def _robust_backups(grid, slots, union_span, max_span):
             else:
                 minima = _interval_minima(minima, starts[d], lengths[d], d, max_span[d])
 
-        # Boxes with an unused slot have probability 0
-        return jnp.clip(probs @ minima.reshape(-1), 0.0, 1.0)
+        # Boxes with an unused slot have probability 0. The probabilities are summed in the float type of the values.
+        return jnp.clip(probs.astype(minima.dtype) @ minima.reshape(-1), 0.0, 1.0)
 
     def value(lb, ub, probs, V, directory, column=None):
         '''
@@ -191,6 +212,7 @@ def _initial_value(W, pos_s0):
     return jnp.min(W[pos_s0, 0])
 
 
+@_dp_precision
 def SVMDP_DP(
     args: argparse.Namespace,
     svmdp: SVMDP,
@@ -211,7 +233,7 @@ def SVMDP_DP(
     values are kept on the tiled grid of the partition (svmdp.grid), where every cell outside the partition
     (the absorbing state) reads 0.
 
-    :param args: Argument namespace
+    :param args: Argument namespace. With args.dp_float64, the values are float64 (see _dp_precision).
     :param svmdp: Instance of SVMDP class. Its successor arrays are released when the DP returns.
     :param s0: Initial state(s), shape [K]. The DP tracks and stops on the minimum of their values.
     :param max_iterations: Maximum number of iterations
@@ -247,6 +269,7 @@ def SVMDP_DP(
     logger.info('- Total number of choices: %d (total number of state-action pairs)', len(svmdp.states) * num_actions)
     logger.info('- Max number of actions per state: %d', num_actions)
     logger.info('- Batch size for dynamic programming over states: %d', BATCH_SIZE)
+    logger.info('- Precision of the values: %s', np.dtype(_value_dtype(args)).name)
     logger.info(f'- Successor intervals per dimension: {svmdp.slots} -> {int(np.prod(svmdp.slots))} boxes per '
                 f'state-action, read over a union box of {svmdp.union_span} = {int(np.prod(svmdp.union_span))} cells')
 
@@ -260,7 +283,7 @@ def SVMDP_DP(
     logger.info(f'  (Active states in initial mask: {len(states_to_update)})')
 
     # Initialize value function (on the tiled grid) and policy
-    V_grid = np.zeros(grid.size, dtype=args.floatprecision)
+    V_grid = np.zeros(grid.size, dtype=_value_dtype(args))
     V_grid[grid.state_pos[svmdp.goal_regions]] = 1.0
     V = jnp.array(V_grid)
     del V_grid
@@ -429,8 +452,8 @@ def SVMDP_DP(
         logger.info(stop_message)
 
     # Values of the partition states, and of the absorbing state (0)
-    values = np.zeros(svmdp.nr_states, dtype=args.floatprecision)
-    values_upper = np.zeros(svmdp.nr_states, dtype=args.floatprecision)
+    values = np.zeros(svmdp.nr_states, dtype=_value_dtype(args))
+    values_upper = np.zeros(svmdp.nr_states, dtype=_value_dtype(args))
     W_states = np.asarray(_read(W, jnp.asarray(grid.state_pos)))
     values[:-1], values_upper[:-1] = W_states[:, 0], W_states[:, 1]
     del W_states
@@ -451,6 +474,7 @@ def SVMDP_DP(
     return values, policy_labels, values_upper, termination
 
 
+@_dp_precision
 def SVMDP_DP_finite(
     args: argparse.Namespace,
     svmdp: SVMDP,
@@ -468,7 +492,7 @@ def SVMDP_DP_finite(
     k-step value. Goal states (reach-avoid) keep value 1, critical states and cells outside the partition
     value 0; V_0 is given by core.specification.initial_values.
 
-    :param args: Argument namespace
+    :param args: Argument namespace. With args.dp_float64, the values are float64 (see _dp_precision).
     :param svmdp: Instance of SVMDP class. Its successor arrays are released when the DP returns.
     :param s0: Initial state(s), shape [K], whose minimum value is tracked over the steps
     :param horizon: Number of steps N
@@ -490,6 +514,7 @@ def SVMDP_DP_finite(
     logger.info('- Total number of choices: %d (total number of state-action pairs)', len(svmdp.states) * num_actions)
     logger.info('- Max number of actions per state: %d', num_actions)
     logger.info('- Batch size for dynamic programming over states: %d', BATCH_SIZE)
+    logger.info('- Precision of the values: %s', np.dtype(_value_dtype(args)).name)
 
     # Values with zero steps remaining. Every partition state has all actions enabled, so no state is
     # left without an action.
@@ -499,7 +524,7 @@ def SVMDP_DP_finite(
 
     # Two value arrays on the tiled grid; cells outside the partition (the absorbing state) read 0. Fixed
     # states keep their value in both, and every other state is overwritten at every step.
-    V_grid = np.zeros(grid.size, dtype=args.floatprecision)
+    V_grid = np.zeros(grid.size, dtype=_value_dtype(args))
     V_grid[grid.state_pos] = V0_states
     V_prev = jnp.array(V_grid)
     V_next = jnp.array(V_grid)
@@ -531,7 +556,7 @@ def SVMDP_DP_finite(
         logger.debug('- Step %d/%d: V_%d(s0) = %.6f', k, horizon, k, values_s0[-1])
 
     # Values of the partition states, and of the absorbing state (0)
-    values = np.zeros(svmdp.nr_states, dtype=args.floatprecision)
+    values = np.zeros(svmdp.nr_states, dtype=_value_dtype(args))
     values[:-1] = np.asarray(_read(V_prev, jnp.asarray(grid.state_pos)))
 
     # The successor arrays are not used after the DP; release them (they are also left out of checkpoints)

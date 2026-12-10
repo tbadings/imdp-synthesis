@@ -6,8 +6,10 @@ enumerate every successor box and cell (SVMDP) or solve a linear program per sta
 small 2D model with a goal and an obstacle. Run from the repository root with: python -m pytest tests
 '''
 
+import copy
 import itertools
 
+import jax
 import numpy as np
 import pytest
 from scipy.optimize import linprog
@@ -111,7 +113,7 @@ def build_svmdp(spec, horizon):
 
 
 def svmdp_reference_step(V, partition, wrap, arrays, slots, fixed):
-    '''One robust Bellman step by enumerating every successor box and every cell in it.'''
+    '''One robust Bellman step by enumerating every successor box and every cell in it, in float64.'''
     lb, ub, probs = arrays
     bounds = np.cumsum((0,) + tuple(slots))
     V_new = V.copy()
@@ -120,7 +122,7 @@ def svmdp_reference_step(V, partition, wrap, arrays, slots, fixed):
         for a in range(lb.shape[1]):
             total = 0.0
             for box, combo in enumerate(itertools.product(*[range(k) for k in slots])):
-                p = probs[s, a, box]
+                p = float(probs[s, a, box])  # A float32 scalar would keep the sum in float32
                 if p == 0:
                     continue
                 ranges = [range(lb[s, a, bounds[d] + combo[d]], ub[s, a, bounds[d] + combo[d]] + 1)
@@ -213,6 +215,40 @@ def test_svmdp_timeout_stops_with_sound_bounds(svmdp_case, policy_iteration):
     if not policy_iteration:
         np.testing.assert_allclose(V_to[:-1], V_init, atol=ATOL)
     assert np.all(policy_to[:-1][fixed] == -1) and np.all(policy_to[:-1][~fixed] >= 0)
+
+def test_svmdp_float64(svmdp_case):
+    '''
+    With --dp_float64 the values are float64: the finite-horizon values match the float64 reference far below float32
+    round-off, the unbounded-horizon values agree with the float32 ones, and 64-bit types are off again afterwards.
+    '''
+    from core.abstraction.svmdp.dynprog import SVMDP_DP
+
+    spec, args, model, partition, svmdp, arrays = svmdp_case
+    args64 = copy.copy(args)
+    args64.dp_float64 = True
+    s0 = partition.x2state(model.x0.lower)[0]
+    V_ref, fixed = initial_values(svmdp.goal_regions, svmdp.critical_regions, spec)
+    for _ in range(5):
+        V_ref = svmdp_reference_step(V_ref, partition, model.wrap, arrays, svmdp.slots, fixed)
+
+    values, _, values_s0 = run_svmdp_finite(args64, svmdp, arrays, s0, 5, spec)
+    assert values.dtype == np.float64 and not jax.config.jax_enable_x64
+    np.testing.assert_allclose(values[:-1], V_ref, rtol=0, atol=1e-12)
+    values32 = run_svmdp_finite(args, svmdp, arrays, s0, 5, spec)[0]
+    assert values32.dtype == np.float32 and np.max(np.abs(values32[:-1] - V_ref)) > 1e-12
+
+    if spec == REACH_AVOID:
+        def run(a):
+            svmdp.interval_lb, svmdp.interval_ub, svmdp.box_probs = (x.copy() for x in arrays)
+            return SVMDP_DP(args=a, svmdp=svmdp, s0=s0, max_iterations=10000, epsilon=1e-7)
+
+        V64, _, V64_upper, termination = run(args64)
+        V32 = run(args)[0]
+        assert termination == 'converged' and V64.dtype == V64_upper.dtype == np.float64
+        assert not jax.config.jax_enable_x64
+        assert np.all(V64 <= V64_upper + 1e-12)
+        np.testing.assert_allclose(V64, V32, atol=1e-5)
+
 
 def test_svmdp_monte_carlo_respects_bound(svmdp_case):
     spec, args, model, partition, svmdp, arrays = svmdp_case

@@ -61,6 +61,11 @@ def parse_arguments(argv=None):
                              f"{DP_TIMEOUT_DEFAULT} s.; pass inf for no limit). It is checked before each improvement "
                              "sweep, so synthesis can overrun it by up to one iteration; it then stops with the bounds "
                              "reached so far. Ignored for a finite horizon.")
+    parser.add_argument('--dp_float64', action=argparse.BooleanOptionalAction, default=False,
+                        help="SVMDP only: run the dynamic program in 64-bit precision, i.e., keep the state values and "
+                             "compute the robust Bellman backups in float64 instead of float32. The rest of the run, "
+                             "including the abstraction (successor intervals and box probabilities), stays 32-bit; "
+                             "float64 represents its float32 probabilities exactly. Doubles the memory of the values.")
     parser.add_argument('--horizon', type=_positive_int, default=None,
                         help="Finite horizon (number of steps) of the specification. Overrides the benchmark's "
                              "`horizon`; if neither is set, the horizon is unbounded. Safety specifications "

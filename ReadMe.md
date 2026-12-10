@@ -212,6 +212,7 @@ Unless marked otherwise, options apply to both entrypoints. Run `python Main_SVM
 - `--policy_iteration` / `--no-policy_iteration`: robust policy iteration (default) or robust value iteration.
 - `--satprob`: stop synthesis once the value in the initial state (the minimum over a set of initial states) reaches this bound (default `1`, i.e. run to convergence).
 - `--dp_timeout`: *SVMDP only.* Time limit of synthesis in seconds (default `10800`, i.e. 3 hours; `inf` for no limit). It is checked before each improvement sweep, so synthesis can overrun it by up to one iteration; it then stops and reports the lower and upper bounds reached so far. Ignored for a finite horizon, with a warning if it was set to another value than the default.
+- `--dp_float64` / `--no-dp_float64`: *SVMDP only.* Run the dynamic program in 64-bit precision: the state values and the robust Bellman backups are float64 instead of float32 (default off). The rest of the run, including the abstraction, stays 32-bit; 64-bit JAX types are enabled during the dynamic program only. Doubles the memory of the values (on the tiled grid), which matters for `Quadcopter2D_2agent`.
 - `--solver {jax,storm}`: *IMDP only.*
 - `--sweep_order {trajectory,random}`: *SVMDP only.*
 
