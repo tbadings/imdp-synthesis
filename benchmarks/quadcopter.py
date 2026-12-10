@@ -117,8 +117,8 @@ class QuadcopterDynamics_2agent(QuadcopterDynamics):
         # Gaussian noise only acts on the x position of quadcopter 1 and the y position of quadcopter 2; the triangular noise is
         # that of a single 2D quadcopter, for each quadcopter
         self.set_noise(args,
-                       gaussian=dict(variance=np.array([0.05, 0, 0, 0, 0, 0, 0.05, 0])**2,
-                                     cells=[5, 1, 1, 1, 1, 1, 5, 1]),
+                       gaussian=dict(variance=np.array([0, 0, 0.05, 0, 0.05, 0, 0, 0])**2,
+                                     cells=[1, 1, 5, 1, 5, 1, 1, 1]),
                        triangular=dict(halfwidth=np.tile([0.15, 0, 0.15, 0], 2), cells=[10, 1, 10, 1] * 2))
 
 
@@ -492,7 +492,8 @@ class Quadcopter2D_2agent_base(QuadcopterDynamics_2agent):
         '''
         The RL reward function of the layout, as a dict of the reward fields of RLConfig (goal_reward, unsafe_penalty,
         out_of_bounds_penalty, distance_cost, per_step_cost, proximity_penalty, proximity_dims, proximity_range,
-        separation_penalty, separation_range); the fields it leaves out keep their RLConfig defaults.
+        separation_penalty, separation_range, collision_distance, collision_penalty); the fields it leaves out keep their
+        RLConfig defaults.
         '''
         raise NotImplementedError(f'{type(self).__name__} must define its RL reward function in rl_reward()')
 
@@ -757,5 +758,59 @@ class Quadcopter2D_2agent_B(Quadcopter2D_2agent_base):
             # it, PPO seeds 0-2 fly around opposite sides (min. distance ~12.5 m, 2000/2000 rollouts to the goal).
             separation_penalty=5.0,
             separation_range=5.0,
+        )
+
+
+class Quadcopter2D_2agent_C(Quadcopter2D_2agent_base):
+    '''
+    Two quadcopters, one above a wall in the top left and one in the bottom right, swap sides (or each reaches the
+    left/right region of its own side), avoiding a central obstacle and the wall.
+    '''
+
+    def set_layout(self):
+        v_min, v_max = self.v_min, self.v_max
+        self.state_space = Box([-10, v_min, -10, v_min, -10, v_min, -10, v_min],
+                                [10, v_max, 10, v_max, 10, v_max, 10, v_max], names=self.state_variables)
+        self.state_grid = [40, 8, 40, 8, 40, 8, 40, 8]
+        self.input_space = Box([-1, -1, -1, -1], [1, 1, 1, 1])
+        self.input_grid = [5, 5, 5, 5]
+
+        d = 0.5
+
+        # Goal: the quadcopters swap sides
+        region = self.state_space.restrict
+        self.goal = [
+            region(quadcopter_1_x_pos=(6.5, 9.5), quadcopter_1_y_pos=(-1.5-d, 1.5-d),
+                   quadcopter_2_x_pos=(-1.5-d, 1.5-d), quadcopter_2_y_pos=(6.5, 9.5)),
+            # region(quadcopter_1_x_pos=(-3, 3), quadcopter_1_y_pos=(5, 10),
+            #        quadcopter_2_x_pos=(-3, 3), quadcopter_2_y_pos=(-10, -5)),
+        ]
+
+        # Obstacles in the (x, y) position plane; both quadcopters must avoid them
+        self.obstacles = [
+            Box([-6+d, -6+d], [-2+d, -2+d]),
+            Box([-6-d, 2+d], [-2-d, 6+d]),
+            Box([2+d, -6-d], [6+d, -2-d]),
+            Box([2-d, 2-d], [6-d, 6-d]),
+        ]
+
+        self.x0 = Box.point([-8, 0, 0, 0, 0, 0, -8, 0])
+
+    def rl_reward(self):
+        return dict(
+            goal_reward=50.0,
+            unsafe_penalty=-50.0,
+            out_of_bounds_penalty=-50.0,
+            distance_cost=[0.0, 0.0, 0.0, 0.0,
+                           0.0, 0.0, 0.0, 0.0],
+            per_step_cost=0.01,
+            proximity_penalty=0.1,
+            proximity_dims=[0, 2, 4, 6],
+            # Training only: quadcopters closer than 1.5 m count as collided (the spec counts the same position cell).
+            # Both start 8 m from the crossing; with separation_penalty 5 (range 5) instead, SAC seed 4 crossed at the
+            # same step as the other quadcopter in 98% of rollouts (~1 m apart, 2.2% collisions) and certified 0.33,
+            # and separation_penalty 10 broke PPO (0/300 goals).
+            collision_distance=1.5,
+            collision_penalty=-50.0,
         )
         

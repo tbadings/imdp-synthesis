@@ -29,6 +29,11 @@ class RLConfig:
     # between the positions of the two closest agents. 0 disables it.
     separation_penalty: float = 0.0
     separation_range: float = 1.0
+    # Multi-agent benchmarks, training only: a step that ends with the two closest agents less than collision_distance
+    # apart (Euclidean distance of their positions) counts as a collision. It gets collision_penalty and ends the
+    # episode. The spec, the evaluation rollouts (and so the tube) and the abstraction are unaffected. 0 disables it.
+    collision_distance: float = 0.0
+    collision_penalty: float = -1.0
 
     # Rollouts
     max_steps: int = 128

@@ -108,6 +108,8 @@ if __name__ == '__main__':
             # as partition.regions['actions'].
             del active_states, active_actions
 
+        raise SystemExit("stopped after RL")   # needs no import
+
         # Initial states: the partition cells that overlap x0 (for a single initial state, its cell)
         S0, S0_exist = partition.initial_states(model.x0)
         if not S0_exist:

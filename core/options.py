@@ -217,6 +217,12 @@ def parse_arguments(argv=None):
                          "between the positions of the two closest agents. Default 0 (off).")
     rl.add_argument("--separation_range", type=_positive_float, default=None,
                     help="Distance between agents below which the separation penalty applies (default 1).")
+    rl.add_argument("--collision_distance", type=float, default=None,
+                    help="Multi-agent benchmarks only, RL training only: a step that ends with two agents closer than "
+                         "this (Euclidean distance of their positions) counts as a collision, gets collision_penalty "
+                         "and ends the episode. The spec and the abstraction are unaffected. Default 0 (off).")
+    rl.add_argument("--collision_penalty", type=float, default=None,
+                    help="Reward of a training step that ends in a collision (see --collision_distance). Default -1.")
 
     # PPO hyperparameters
     rl.add_argument("--ent_coef", type=float, default=None,

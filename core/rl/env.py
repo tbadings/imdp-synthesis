@@ -105,13 +105,14 @@ class BenchmarkEnv:
             self.crit_low_prox_jnp = jnp.zeros((0, len(prox_dims)), dtype=jnp.float32)
             self.crit_high_prox_jnp = jnp.zeros((0, len(prox_dims)), dtype=jnp.float32)
 
-        # Position dimensions of each agent ([agents, dims]), for the separation penalty (None when it is off)
+        # Position dimensions of each agent ([agents, dims]), for the separation penalty and the collision check (None
+        # when both are off)
         self.agent_position_dims_jnp = None
-        if cfg.separation_penalty:
+        if cfg.separation_penalty or cfg.collision_distance > 0:
             position_dims = getattr(model, "POSITION_DIMS", None)
             if position_dims is None or len(position_dims) < 2:
-                raise ValueError("separation_penalty needs a benchmark with several agents, whose position dimensions "
-                                 "the model lists in POSITION_DIMS.")
+                raise ValueError("separation_penalty and collision_distance need a benchmark with several agents, "
+                                 "whose position dimensions the model lists in POSITION_DIMS.")
             self.agent_position_dims_jnp = jnp.asarray(position_dims, dtype=jnp.int32)
 
     def normalize_obs(self, state: jnp.ndarray) -> jnp.ndarray:
@@ -199,14 +200,26 @@ class BenchmarkEnv:
             proximity_penalty = self.cfg.proximity_penalty * jnp.maximum(1.0 - min_dist / self.cfg.proximity_range, 0.0)
 
             step_reward = -self.cfg.per_step_cost - dist - proximity_penalty
-            if self.agent_position_dims_jnp is not None:  # (without it, the reward compiles exactly as before)
+            if self.cfg.separation_penalty:  # (without it, the reward compiles exactly as before)
                 closeness = jnp.maximum(1.0 - self.min_agent_distance(next_state) / self.cfg.separation_range, 0.0)
                 step_reward = step_reward - self.cfg.separation_penalty * closeness
-            reward = jnp.select(
-                [in_goal, in_critical, out_of_bounds],
-                [self.cfg.goal_reward, self.cfg.unsafe_penalty, self.cfg.out_of_bounds_penalty],
-                default=step_reward,
-            )
+            if self.cfg.collision_distance > 0:
+                # Training only: agents closer than collision_distance collide (evaluate() does not use step())
+                collided = self.min_agent_distance(next_state) < self.cfg.collision_distance
+                reward = jnp.select(
+                    [in_goal, in_critical, collided, out_of_bounds],
+                    [self.cfg.goal_reward, self.cfg.unsafe_penalty, self.cfg.collision_penalty,
+                     self.cfg.out_of_bounds_penalty],
+                    default=step_reward,
+                )
+                # A collision counts as unsafe in the episode outcomes (training statistics)
+                in_critical = in_critical | collided
+            else:
+                reward = jnp.select(
+                    [in_goal, in_critical, out_of_bounds],
+                    [self.cfg.goal_reward, self.cfg.unsafe_penalty, self.cfg.out_of_bounds_penalty],
+                    default=step_reward,
+                )
 
             terminated = in_goal | in_critical | out_of_bounds
             truncated = steps >= self.cfg.max_steps
