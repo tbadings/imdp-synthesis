@@ -24,11 +24,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# Benchmarks that were renamed: their old name (the --model option of older runs) -> their current name. read_runs
+# reports the runs of an old name under the current one, so that the tables still find them.
+RENAMED_MODELS = {
+    'Quadcopter2D_2agent_C': 'Crossroads',  # 2026-12-11
+}
+
 
 def read_runs(log_dir: Path) -> list[dict[str, str]]:
     """
     The summaries (summary.csv) of the runs in `log_dir`, oldest first: per run, its arguments and metrics by name (as
-    text; an argument that is None is ""), and its folder name under "run". Folders without a summary.csv (runs that
+    text; an argument that is None is ""), and its folder name under "run". A model renamed since the run (see
+    RENAMED_MODELS) is given by its current name. Folders without a summary.csv (runs that
     failed or did not finish), or with one that lacks the run's arguments (written by an older Main_SVMDP.py), are
     reported and skipped.
     """
@@ -46,6 +53,7 @@ def read_runs(log_dir: Path) -> list[dict[str, str]]:
         if "model" not in run:
             print(f"Skipping {run_dir.name} (summary.csv without the run's arguments)", file=sys.stderr)
             continue
+        run["model"] = RENAMED_MODELS.get(run["model"], run["model"])
         runs.append({**run, "run": run_dir.name})
     return runs
 

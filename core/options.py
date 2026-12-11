@@ -1,7 +1,7 @@
 import argparse
 import warnings
 
-DP_TIMEOUT_DEFAULT = 3 * 3600  # Default time limit of unbounded-horizon SVMDP synthesis, in seconds
+DP_TIMEOUT_DEFAULT = 2 * 3600  # Default time limit of unbounded-horizon SVMDP synthesis, in seconds
 
 
 def _nonnegative_int(value: str) -> int:
@@ -216,12 +216,6 @@ def parse_arguments(argv=None):
                     help="Distance from the boundaries and obstacles (over --proximity_dims) within which the proximity "
                          "penalty applies: the reward loses proximity_penalty * max(1 - d / proximity_range, 0). "
                          "Default 1.")
-    rl.add_argument("--separation_penalty", type=float, default=None,
-                    help="Multi-agent benchmarks only: penalty per step for agents flying close to each other; the "
-                         "reward loses separation_penalty * max(1 - d / separation_range, 0), with d the distance "
-                         "between the positions of the two closest agents. Default 0 (off).")
-    rl.add_argument("--separation_range", type=_positive_float, default=None,
-                    help="Distance between agents below which the separation penalty applies (default 1).")
     rl.add_argument("--collision_distance", type=float, default=None,
                     help="Multi-agent benchmarks only, RL training only: a step that ends with two agents closer than "
                          "this (Euclidean distance of their positions) counts as a collision, gets collision_penalty "

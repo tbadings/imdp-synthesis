@@ -24,12 +24,7 @@ class RLConfig:
     # Distance (in state units) from the boundaries and obstacles within which the proximity penalty applies: it is
     # proximity_penalty * max(1 - d / proximity_range, 0)
     proximity_range: float = 1.0
-    # Multi-agent benchmarks (whose model lists each agent's position dimensions in POSITION_DIMS): penalty for agents
-    # flying close to each other, separation_penalty * max(1 - d / separation_range, 0) per step, with d the distance
-    # between the positions of the two closest agents. 0 disables it.
-    separation_penalty: float = 0.0
-    separation_range: float = 1.0
-    # Multi-agent benchmarks, training only: a step that ends with the two closest agents less than collision_distance
+    # Multi-agent benchmarks (whose model lists each agent's position dimensions in POSITION_DIMS), training only: a step that ends with the two closest agents less than collision_distance
     # apart (Euclidean distance of their positions) counts as a collision. It gets collision_penalty and ends the
     # episode. The spec, the evaluation rollouts (and so the tube) and the abstraction are unaffected. 0 disables it.
     collision_distance: float = 0.0

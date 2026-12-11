@@ -8,7 +8,7 @@ from .affine import DoubleIntegrator, Test1D
 from .archcomp import ARCHCOMP_BENCHMARKS
 from .lograsm import LOGRASM_BENCHMARKS
 from .cartpole import CartPole, CartPole_hard
-from .quadcopter import (Quadcopter2D, Quadcopter2D_2agent, Quadcopter2D_2agent_B, Quadcopter2D_2agent_C, Quadcopter2D_battery, Quadcopter2D_x0set, Quadcopter3D,
+from .quadcopter import (Quadcopter2D, Quadcopter2D_2agent, Crossroads, Quadcopter2D_battery, Quadcopter2D_x0set, Quadcopter3D,
                          Quadcopter3D_battery, Quadcopter3D_small)
 from .dubins import Dubins3D, Dubins4D, Dubins4D_x0set
 from .mountain_car import MountainCar
@@ -17,7 +17,7 @@ from .pendulum import Pendulum
 # The benchmarks by name (the --model option)
 BENCHMARKS = {cls.__name__: cls for cls in (
     Test1D, DoubleIntegrator, Pendulum, MountainCar, Dubins3D, Dubins4D, CartPole, CartPole_hard,
-    Quadcopter2D, Quadcopter2D_2agent, Quadcopter2D_2agent_B, Quadcopter2D_2agent_C, Quadcopter2D_battery, Quadcopter2D_x0set, Quadcopter3D, Quadcopter3D_small, Quadcopter3D_battery,
+    Quadcopter2D, Quadcopter2D_2agent, Crossroads, Quadcopter2D_battery, Quadcopter2D_x0set, Quadcopter3D, Quadcopter3D_small, Quadcopter3D_battery,
     # With a set of initial states (experiment Q4; its size is set with --x0_set_size)
     Dubins4D_x0set, Quadcopter2D_x0set,
 )}

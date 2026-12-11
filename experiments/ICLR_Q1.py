@@ -22,18 +22,18 @@ from experiment_runs import ROOT, load_benchmark, options, read_runs, run_queue
 
 # Every benchmark of the experiment: the model-specific arguments, and whether the dense (no RL) baseline is run
 BENCHMARKS = {
-    # 'MountainCar':              {'args': ["--model", "MountainCar"], 'dense': True},
-    # 'Pendulum':                 {'args': ["--model", "Pendulum"], 'dense': True},
-    # 'CartPole':                 {'args': ["--model", "CartPole"], 'dense': False},
-    # 'CartPole_hard':            {'args': ["--model", "CartPole_hard"], 'dense': False},
-    # 'Dubins3D':                 {'args': ["--model", "Dubins3D"], 'dense': True},
-    # 'Dubins4D':                 {'args': ["--model", "Dubins4D"], 'dense': False},
-    # 'Quadcopter2D':             {'args': ["--model", "Quadcopter2D"], 'dense': True},
-    # 'Quadcopter2D_damping':     {'args': ["--model", "Quadcopter2D", "--damping", 0.1], 'dense': True},
-    # 'Quadcopter3D':             {'args': ["--model", "Quadcopter3D"], 'dense': False},
-    # 'Quadcopter2D_battery':     {'args': ["--model", "Quadcopter2D_battery", "--damping", 0.1], 'dense': True},
-    # 'Quadcopter3D_battery':     {'args': ["--model", "Quadcopter3D_battery", "--damping", 0, "--compress_frs"], 'dense': False},
-    'Quadcopter2D_2agent':      {'args': ["--model", "Quadcopter2D_2agent_C", "--compress_frs"], 'dense': False},
+    'MountainCar':              {'args': ["--model", "MountainCar"], 'dense': True},
+    'Pendulum':                 {'args': ["--model", "Pendulum"], 'dense': True},
+    'CartPole':                 {'args': ["--model", "CartPole"], 'dense': False},
+    'CartPole_hard':            {'args': ["--model", "CartPole_hard"], 'dense': False},
+    'Dubins3D':                 {'args': ["--model", "Dubins3D"], 'dense': True},
+    'Dubins4D':                 {'args': ["--model", "Dubins4D"], 'dense': False},
+    'Quadcopter2D':             {'args': ["--model", "Quadcopter2D"], 'dense': True},
+    'Quadcopter2D_damping':     {'args': ["--model", "Quadcopter2D", "--damping", 0.1], 'dense': True},
+    'Quadcopter3D':             {'args': ["--model", "Quadcopter3D"], 'dense': False},
+    'Quadcopter2D_battery':     {'args': ["--model", "Quadcopter2D_battery", "--damping", 0.1], 'dense': True},
+    'Quadcopter3D_battery':     {'args': ["--model", "Quadcopter3D_battery", "--damping", 0, "--compress_frs"], 'dense': False},
+    'Crossroads':               {'args': ["--model", "Crossroads", "--compress_frs"], 'dense': False},
 }
 
 # Folder of the runs' output folders, relative to the repository root
@@ -42,7 +42,7 @@ OUTPUT_ROOT = "experiments/Q1"
 COMMON_ARGS = ["--solver", "jax", "--output_root", OUTPUT_ROOT]
 
 # To run particular benchmarks, simply change the selection below
-# RUN_BENCHMARKS = ['Quadcopter2D_2agent']
+# RUN_BENCHMARKS = ['Crossroads']
 RUN_BENCHMARKS = list(BENCHMARKS)
 
 RUN_DENSE = True           # Also run the dense baseline (once, seed 0) for benchmarks that have one
@@ -71,7 +71,7 @@ LABELS = {
     'Quadcopter2D':         r"\textbf{Quadcopter4D}",
     'Quadcopter2D_damping': r"\shortstack[l]{\textbf{Quadcopter4D}\\(+damping)}",
     'Quadcopter2D_battery': r"\shortstack[l]{\textbf{Quadcopter4D}\\(+batt.+damp.)}",
-    'Quadcopter2D_2agent':  r"\shortstack[l]{\textbf{Quadcopter4D}\\(2 agents)}",
+    'Crossroads':  r"\shortstack[l]{\textbf{Quadcopter4D}\\(2 agents)}",
     'Quadcopter3D':         r"\textbf{Quadcopter6D}",
     'Quadcopter3D_battery': r"\shortstack[l]{\textbf{Quadcopter6D}\\(+battery)}",
 }
@@ -89,7 +89,7 @@ TABLE_ROWS = {
     'Quadcopter2D_battery': None,
     'Quadcopter3D': "% Quadcopter6D and its variations",
     'Quadcopter3D_battery': None,
-    'Quadcopter2D_2agent': "% d = 8",
+    'Crossroads': "% d = 8",
 }
 METHODS = {"ppo": "Ours (PPO)", "sac": "Ours (SAC)"}
 DASH = r"\text{--}"
@@ -169,6 +169,13 @@ def _metrics(run: dict) -> dict:
             "prob": float(run["optimal_value"])}
 
 
+def _unconverged(run: dict) -> bool:
+    """Whether the DP of a run stopped before it converged (e.g., at --dp_timeout). Runs from code that did not log the
+    termination (no dp_termination in their summary) count as converged."""
+    termination = run.get("dp_termination")
+    return bool(termination) and termination != "converged"
+
+
 def _single(cell: str) -> str:
     """A cell that spans the three probability columns (min, median, max), for a row of a single run."""
     return rf"\multicolumn{{3}}{{c}}{{{cell}}}"
@@ -216,8 +223,9 @@ def write_table(log_dir: Path = LOG_DIR, out_path: Path = TABLE) -> str:
     seeds. Which runs exist is read from the log directory, not from the settings above: a row without runs (a run
     that failed, e.g. out of memory, or that was never run) is reported as OOM, with the size of the full abstraction
     for a dense row. The caption gives the largest number of seeds of a row; a row over fewer seeds is marked by a
-    comment in the table. Runs are identified by the arguments in their summaries; if a configuration was run more than
-    once, the most recent run is used.
+    comment in the table. So is a row with a run whose DP did not converge (e.g., stopped by --dp_timeout), whose lower
+    bound may be loose; such runs are also reported. Runs are identified by the arguments in their summaries; if a
+    configuration was run more than once, the most recent run is used.
     """
     names = benchmark_names(BENCHMARKS)
     dense, ours = {}, defaultdict(dict)  # dense[benchmark] = run; ours[benchmark, algo][seed] = run
@@ -248,6 +256,11 @@ def write_table(log_dir: Path = LOG_DIR, out_path: Path = TABLE) -> str:
         label = LABELS.get(name, rf"\textbf{{{name}}}".replace("_", r"\_"))
         lines.append(rf"\multirow{{3}}{{*}}{{{label}}} & \multirow{{3}}{{*}}{{{bench.n}}} & \multirow{{3}}{{*}}{{{bench.p}}}")
         if name in dense:
+            if _unconverged(dense[name]):
+                termination = dense[name]["dp_termination"]
+                notes.append(f"{name} (dense): the DP stopped with termination '{termination}' "
+                             f"({dense[name]['run']}), so its lower bound may be loose")
+                lines.append(f"% Dense: the DP did not converge (termination '{termination}')")
             cells = _dense_cells(dense[name])
         else:
             oom.append(f"{name} (dense)")
@@ -260,6 +273,13 @@ def write_table(log_dir: Path = LOG_DIR, out_path: Path = TABLE) -> str:
             elif len(runs) < num_seeds:
                 notes.append(f"{name} ({algo}): over {len(runs)} of {num_seeds} seeds only (seeds {sorted(runs)})")
                 lines.append(f"% {method}: over seeds {sorted(runs)} only")
+            unconverged = {seed: run for seed, run in sorted(runs.items()) if _unconverged(run)}
+            if unconverged:
+                details = ", ".join(f"seed {seed}: '{run['dp_termination']}' ({run['run']})"
+                                    for seed, run in unconverged.items())
+                notes.append(f"{name} ({algo}): the DP did not converge in {len(unconverged)} of {len(runs)} seeds, "
+                             f"so their lower bounds may be loose ({details})")
+                lines.append(f"% {method}: the DP did not converge in seeds {list(unconverged)}")
             cells = _ours_cells(list(runs.values())) if runs else _oom_cells()
             lines.append(f" & & & {method} & " + " & ".join(cells) + r" \\")
     table = "\n".join(lines) + "\n" + FOOTER

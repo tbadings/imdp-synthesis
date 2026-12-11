@@ -11,6 +11,9 @@ carries on past a failed run, and exits with code 1 at the end if any of its run
 experiment_runs.py). At the end, the runtime of every step is printed and the failed steps are marked; the exit code
 is then 1. What each launcher runs (benchmarks, algorithms, seeds) is set in the launcher itself, e.g. RUN_BENCHMARKS
 in ICLR_Q1.py.
+
+Run with, for example:
+python experiments/ICLR_all.py > ICLR_all.log 2>&1
 """
 
 import argparse
@@ -26,13 +29,14 @@ ROOT = HERE.parent
 # (for Q1 to Q3, the runs and then the table of the paper from their logs; for Q4, the runs and then the figures; for
 # RRT, the runs and then its tables, whose RL rows come from the Q1 runs, and figures)
 EXPERIMENTS = {
-    "Q1":              [["ICLR_Q1.py"], ["ICLR_Q1.py", "--table"]],
-    "Q1-fixed-budget": [["ICLR_Q1-fixed-buget.py"], ["ICLR_Q1-fixed-buget.py", "--table"]],
+    "Q4":              [["ICLR_Q4.py"], ["ICLR_Q4.py", "--plot"]],
+    "figures":         [["ICLR_figures.py"]],
     "Q2":              [["ICLR_Q2.py"], ["ICLR_Q2.py", "--table"]],
     "Q3":              [["ICLR_Q3.py"], ["ICLR_Q3.py", "--table"]],
-    "Q4":              [["ICLR_Q4.py"], ["ICLR_Q4.py", "--plot"]],
+    #
+    "Q1":              [["ICLR_Q1.py"], ["ICLR_Q1.py", "--table"]],
     "RRT":             [["ICLR_RRT.py"], ["ICLR_RRT.py", "--table"]],
-    "figures":         [["ICLR_figures.py"]],
+    "Q1-fixed-budget": [["ICLR_Q1-fixed-buget.py"], ["ICLR_Q1-fixed-buget.py", "--table"]],
 }
 
 
