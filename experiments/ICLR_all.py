@@ -29,14 +29,13 @@ ROOT = HERE.parent
 # (for Q1 to Q3, the runs and then the table of the paper from their logs; for Q4, the runs and then the figures; for
 # RRT, the runs and then its tables, whose RL rows come from the Q1 runs, and figures)
 EXPERIMENTS = {
-    "Q4":              [["ICLR_Q4.py"], ["ICLR_Q4.py", "--plot"]],
-    "figures":         [["ICLR_figures.py"]],
+    "Q1":              [["ICLR_Q1.py"], ["ICLR_Q1.py", "--table"]],
+    "Q1-fixed-budget": [["ICLR_Q1-fixed-buget.py"], ["ICLR_Q1-fixed-buget.py", "--table"]],
     "Q2":              [["ICLR_Q2.py"], ["ICLR_Q2.py", "--table"]],
     "Q3":              [["ICLR_Q3.py"], ["ICLR_Q3.py", "--table"]],
-    #
-    "Q1":              [["ICLR_Q1.py"], ["ICLR_Q1.py", "--table"]],
+    "Q4":              [["ICLR_Q4.py"], ["ICLR_Q4.py", "--plot"]],
+    "figures":         [["ICLR_figures.py"]],
     "RRT":             [["ICLR_RRT.py"], ["ICLR_RRT.py", "--table"]],
-    "Q1-fixed-budget": [["ICLR_Q1-fixed-buget.py"], ["ICLR_Q1-fixed-buget.py", "--table"]],
 }
 
 
