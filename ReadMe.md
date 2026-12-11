@@ -156,13 +156,16 @@ python Main_IMDP.py --model DoubleIntegrator --dense --horizon 10         # the 
 | `Quadcopter3D` | 6 | 3 | Quadcopter with 3D position and velocity. |
 | `Quadcopter3D_small` | 6 | 3 | Reduced Quadcopter3D configuration for faster debugging. |
 | `Quadcopter3D_battery` | 7 | 3 | Quadcopter3D with a battery state. |
-| `Quadcopter2D_2agent` | 8 | 4 | Two independent Quadcopter2D agents. |
+| `Quadcopter2D_2agent` | 8 | 4 | Two Quadcopter2D agents swap sides around a central obstacle and a wall. |
+| `Crossroads` | 8 | 4 | Two Quadcopter2D agents fly through a crossroads, one west to east and one south to north, along two streets that cross at the center (formerly `Quadcopter2D_2agent_C`; experiment Q1). |
 | `Dubins4D_x0set` | 4 | 2 | Dubins4D from a set of initial states: 2k+1 cells in x and y (k = `--x0_set_size`), 5 in the angle and the velocity (experiment Q4). |
 | `Quadcopter2D_x0set` | 4 | 2 | Quadcopter2D from a set of initial states: 2k+1 cells in both positions (k = `--x0_set_size`), 5 in both velocities (experiment Q4). |
 | `CollisionAvoidance` | 2 | 2 | Point pushed away by two obstacles, from two initial boxes (logRASM, experiment Q3). |
 | `TripleIntegrator` | 3 | 1 | Linear triple integrator, from two initial boxes (logRASM, experiment Q3). |
 | `PlanarRobot` | 3 | 2 | Robot with acceleration and heading inputs among four obstacles (logRASM, experiment Q3). |
 | `Drone4D_logRASM` | 4 | 2 | Drone with cubic damping and crosswind; the paper's Q3 Drone4D (logRASM, experiment Q3). |
+
+The ARCH-COMP benchmarks in `benchmarks/archcomp/` are also available (`Anaesthesia_*`, `AutonomousVehicle3D`, `BuildingAutomation4D*`, `IntegratorChain*`, `PatrolRobot_*`, `VanDerPol*`; see `ARCHCOMP_BENCHMARKS` in `benchmarks/archcomp/__init__.py`).
 
 ## Defining a benchmark
 
@@ -211,7 +214,9 @@ Unless marked otherwise, options apply to both entrypoints. Run `python Main_SVM
 - `--horizon N`: finite horizon of the specification; overrides the benchmark's `horizon` (see [Specifications](#specifications)).
 - `--policy_iteration` / `--no-policy_iteration`: robust policy iteration (default) or robust value iteration.
 - `--satprob`: stop synthesis once the value in the initial state (the minimum over a set of initial states) reaches this bound (default `1`, i.e. run to convergence).
-- `--dp_timeout`: *SVMDP only.* Time limit of synthesis in seconds (default `10800`, i.e. 3 hours; `inf` for no limit). It is checked before each improvement sweep, so synthesis can overrun it by up to one iteration; it then stops and reports the lower and upper bounds reached so far. Ignored for a finite horizon, with a warning if it was set to another value than the default.
+- `--epsilon`: *SVMDP only.* Unbounded-horizon synthesis has converged once the gap between the lower and upper bound in the initial state is below this tolerance (default `1e-3`).
+- `--dp_max_iterations`: *SVMDP only.* Maximum number of iterations of unbounded-horizon synthesis (policy or value iteration; default `10000`); it stops there even if the gap is above `--epsilon`.
+- `--dp_timeout`: *SVMDP only.* Time limit of synthesis in seconds (default `7200`, i.e. 2 hours; `inf` for no limit). It is checked before each improvement sweep, so synthesis can overrun it by up to one iteration; it then stops and reports the lower and upper bounds reached so far. Ignored for a finite horizon, with a warning if it was set to another value than the default.
 - `--dp_float64` / `--no-dp_float64`: *SVMDP only.* Run the dynamic program in 64-bit precision: the state values and the robust Bellman backups are float64 instead of float32 (default off). The rest of the run, including the abstraction, stays 32-bit; 64-bit JAX types are enabled during the dynamic program only. Doubles the memory of the values (on the tiled grid), which matters for `Quadcopter2D_2agent`.
 - `--solver {jax,storm}`: *IMDP only.*
 - `--sweep_order {trajectory,random}`: *SVMDP only.*
@@ -236,6 +241,7 @@ Unless marked otherwise, options apply to both entrypoints. Run `python Main_SVM
 ## Performance and memory tuning
 
 - `--frs_batch_size`: number of regions processed per batch when computing forward reachable sets.
+- `--compress_frs`: *SVMDP only.* Store each distinct successor pattern (the intervals relative to the state's cell, and the box probabilities) once, with one pattern ID per state-action pair. Gives the same results with far less memory when the patterns repeat (e.g., linear dynamics on a grid); experiment Q1 uses it for `Quadcopter3D_battery` and `Crossroads`.
 - `--dp_batch_size`: *SVMDP only.* Number of states per batch in the dynamic program (default `1000`). Per batch, it reads the values of every cell in each state-action pair's successor intervals, which is large for noisy benchmarks. Reduce it if the dynamic program runs out of memory, as `AutonomousVehicle3D` requires.
 - `--batch_size`: *IMDP only.* Number of states processed together when computing transition probability intervals. If you run into memory limits on the IMDP path, reduce this first. On larger benchmarks, values such as `1000`, `100`, or even smaller may be necessary.
 - `--gpu` / `--no-gpu`: select the main JAX platform.
@@ -284,7 +290,7 @@ Depending on the entrypoint, benchmark, and options, that directory may contain:
 - `values_per_step.csv` (finite horizon only): the value in the initial state with `k` steps remaining, for `k = 0, ..., N`.
 - `checkpoint.pkl` (with `--save_checkpoint`).
 - Heatmaps of the synthesized values, and trajectory plots of the Monte Carlo traces.
-- Benchmark-specific animations: GIFs for Pendulum, MountainCar, and CartPole. With SVMDP, also a trace plot and GIF for Quadcopter2D_2agent.
+- Benchmark-specific animations: GIFs for Pendulum, MountainCar, and CartPole. With SVMDP, also a trace plot and GIF for the two-quadcopter benchmarks (`Quadcopter2D_2agent`, `Crossroads`).
 
 ## Quadcopter3D 3D rendering
 
@@ -294,16 +300,16 @@ Rendering runs in a separate process, so a native OpenGL crash does not interrup
 
 # Experiment scripts
 
-The `ICLR_*.py` launchers in `experiments/` run batches of `Main_SVMDP.py` with fixed arguments. They can be started from any folder (e.g. `python experiments/ICLR_Q3.py` from the repository root). Each script passes `--output_root`, so the output folders of its runs go to its own folder in `experiments/` (not in git), as listed below. `python experiments/ICLR_<...>.py --table [LOG_DIR]` (for Q1 to Q3 and RRT; for Q4, `--plot`) only writes the experiment's table of the paper (Q4: its figures) from the run summaries in LOG_DIR (default: the script's own folder in `experiments/`), to `tables_Q1/`, `tables_Q2/`, `tables_Q3/`, `tables_RRT/`, or `figures_Q4/` in the repository root (not in git). The tables of Q1 and Q2 are formatted as in `main.tex`, so they can replace those tables verbatim; runs are identified by the arguments in their `summary.csv`, and missing runs are reported and give dashes. All scripts run `Main_SVMDP.py` through `experiments/experiment_runs.py`: a script builds its list of runs, each with a label, and runs them in turn under a header `=== Run i/N: label ===`. A run that fails (e.g., out of memory) is reported and skipped, and at the end the script lists the failed runs (label and arguments) and exits with code 1. `python experiments/ICLR_<...>.py --list` prints a script's runs without running them.
+The `ICLR_*.py` launchers in `experiments/` run batches of `Main_SVMDP.py` with fixed arguments. They can be started from any folder (e.g. `python experiments/ICLR_Q3.py` from the repository root). Each script passes `--output_root`, so the output folders of its runs go to its own folder in `experiments/` (not in git), as listed below. `python experiments/ICLR_<...>.py --table [LOG_DIR]` (for Q1 to Q3 and RRT; for Q4, `--plot`) only writes the experiment's table of the paper (Q4: its figures) from the run summaries in LOG_DIR (default: the script's own folder in `experiments/`), to `tables_Q1/`, `tables_Q2/`, `tables_Q3/`, `tables_RRT/`, or `figures_Q4/` in the repository root (not in git). The tables of Q1 and Q2 are formatted as in `main.tex`, so they can replace those tables verbatim; runs are identified by the arguments in their `summary.csv`, and missing runs are reported and give dashes (in Table 1 of Q1, `OOM`). Runs of a benchmark that was renamed since (see `RENAMED_MODELS` in `experiments/experiment_runs.py`) count under its current name. All scripts run `Main_SVMDP.py` through `experiments/experiment_runs.py`: a script builds its list of runs, each with a label, and runs them in turn under a header `=== Run i/N: label ===`. A run that fails (e.g., out of memory, or killed after 6 hours, the wall-clock limit of a run) is reported and skipped, and at the end the script lists the failed runs (label and arguments) and exits with code 1. No script sets `--dp_timeout`, so the synthesis of every run has the default limit of 2 hours (overrun by at most one iteration), after which it stops with the bounds reached so far. `python experiments/ICLR_<...>.py --list` prints a script's runs without running them.
 
-- `ICLR_Q1.py`: main benchmark runs, in `experiments/Q1/`. Edit `RUN_BENCHMARKS`, `ALGOS`, `SEEDS`, and `RUN_DENSE` at the top of the file to choose what to run. `--table` writes Table 1 (`tab:main_results`) to `tables_Q1/main_results.tex`; runs of benchmarks that are not in the table are ignored.
+- `ICLR_Q1.py`: main benchmark runs, in `experiments/Q1/`. Edit `RUN_BENCHMARKS`, `ALGOS`, `SEEDS`, and `RUN_DENSE` at the top of the file to choose what to run. `--table` writes Table 1 (`tab:main_results`) to `tables_Q1/main_results.tex`; runs of benchmarks that are not in the table are ignored. A row over fewer seeds than the others, or with a run whose synthesis did not converge (e.g., stopped by `--dp_timeout`; `dp_termination` in `summary.csv`), is marked by a comment in the table, and such runs are reported.
 - `ICLR_Q1-fixed-buget.py`: dense baselines under fixed choice budgets (`--dense --fix_num_choices ...`), in `experiments/Q1-fixed-budget/`. `--table` writes `tab:fixed_budget_results` to `tables_Q1/fixed_budget.tex`.
 - `ICLR_Q2.py`: sweeps over `--inflation_rate` and `--RL_actions_per_state` for Dubins3D and Quadcopter2D, with PPO over 5 seeds, in `experiments/Q2/`. `--table` writes `tab:ablation_stacked` to `tables_Q2/ablation.tex`: per cell the mean bound over the seeds (rounded down to three decimals), with the benchmarks' own values (their `rl_config`) highlighted.
 - `ICLR_Q3.py`: comparison with the neural certificates of Badings et al. (CAV 2025) on the benchmarks in `benchmarks/lograsm/`: PPO over 5 seeds until the bound reaches 0.99, logged to `experiments/Q3/`. `python experiments/ICLR_Q3.py --table [LOG_DIR]` writes the LaTeX table to `tables_Q3/` (runtime: mean and standard deviation over the seeds; bound: minimum, median, and maximum over the seeds, rounded down).
-- `ICLR_Q4.py`: sets of initial states of growing size (`--x0_set_size`) on `Quadcopter2D_x0set` and `Dubins4D_x0set`, with the dense baseline and PPO and SAC over 5 seeds, logged to `experiments/Q4/` (the two runs for the rollout plots to `experiments/Q4/rollout_plots/`). `python experiments/ICLR_Q4.py --plot [LOG_DIR]` only writes the TikZ/pgfplots figures from the logs to `figures_Q4/`; runs of the old name `Drone4D_x0set` are read as `Quadcopter2D_x0set`.
-- `ICLR_RRT.py`: the comparison to RRT-based tube construction (appendix of the paper): `--rrt` on Quadcopter2D (Drone4D in the paper) and Dubins4D for several tube radii over 5 seeds, logged to `experiments/RRT/`. `python experiments/ICLR_RRT.py --table [LOG_DIR]` writes `tab:rrt-drone4d` and `tab:rrt-dubins4d` to `tables_RRT/rrt.tex` (abstraction sizes: means over the seeds; bounds: minimum, median, and maximum over the seeds, rounded down to three decimals as in Table 1; the RL rows from the Q1 runs in `experiments/Q1/`), and copies the RRT trees of seed 0 for `fig:RRT` to `figures_RRT/`.
+- `ICLR_Q4.py`: sets of initial states of growing size (`--x0_set_size`) on `Quadcopter2D_x0set` and `Dubins4D_x0set`, with PPO and SAC over 5 seeds and the dense baseline (only for `Quadcopter2D_x0set`: that of `Dubins4D_x0set` does not fit in memory, so the figures take its number of states from its grid; see `NO_DENSE_RUNS`), logged to `experiments/Q4/` (the two runs for the rollout plots to `experiments/Q4/rollout_plots/`). `python experiments/ICLR_Q4.py --plot [LOG_DIR]` only writes the TikZ/pgfplots figures from the logs to `figures_Q4/`; runs of the old name `Drone4D_x0set` are read as `Quadcopter2D_x0set`.
+- `ICLR_RRT.py`: the comparison to RRT-based tube construction (appendix of the paper): `--rrt` on Quadcopter2D (Drone4D in the paper) and Dubins4D for several tube radii over 5 seeds, with at most 500 DP iterations (`--dp_max_iterations`), logged to `experiments/RRT/`. `python experiments/ICLR_RRT.py --table [LOG_DIR]` writes `tab:rrt-drone4d` and `tab:rrt-dubins4d` to `tables_RRT/rrt.tex` (abstraction sizes: means over the seeds; bounds: minimum, median, and maximum over the seeds, rounded down to three decimals as in Table 1; the RL rows from the Q1 runs in `experiments/Q1/`), and copies the RRT trees of seed 0 for `fig:RRT` to `figures_RRT/`.
 - `ICLR_figures.py`: runs that produce the paper figures, in `experiments/figures/`.
-- `ICLR_all.py`: runs all of the above in turn (Q1, Q1 fixed budget, Q2, and Q3, each followed by its table; Q4 followed by its figures; RRT followed by its tables and figures; and the paper figures), each in its own process, so a failing launcher does not stop the others; a launcher counts as failed if any of its runs failed. `python experiments/ICLR_all.py Q3 Q4` runs only the named experiments, and `python experiments/ICLR_all.py --list` prints the commands without running them. At the end it prints the runtime of every step and marks the failed ones.
+- `ICLR_all.py`: runs all of the above in turn, in the order Q4 (followed by its figures), the paper figures, Q2, Q3, Q1 (each followed by its table), RRT (followed by its tables and figures, whose RL rows come from the Q1 runs), and Q1 fixed budget (followed by its table). Each launcher runs in its own process, so a failing launcher does not stop the others; a launcher counts as failed if any of its runs failed. `python experiments/ICLR_all.py Q3 Q4` runs only the named experiments (still in the order above), and `python experiments/ICLR_all.py --list` prints the commands without running them. To see the output live and keep a log, run `PYTHONUNBUFFERED=1 python experiments/ICLR_all.py 2>&1 | tee ICLR_all.log`. At the end it prints the runtime of every step and marks the failed ones.
 
 # Repository structure
 
@@ -320,12 +326,16 @@ The `ICLR_*.py` launchers in `experiments/` run batches of `Main_SVMDP.py` with 
   - `svmdp/`: forward reachability, the tiled value grid, and the dynamic programming solver.
 - `core/validate/`: Monte Carlo simulation.
 - `core/plotting/`: heatmaps, trajectory plots, and the PyVista Quadcopter3D renderer.
-- `experiment_logs/`: stored experiment results.
-- `tests/`: tests of the finite-horizon solvers and the specification handling.
+- `tests/`: tests of the solvers, specifications, initial states, RRT, and the ARCH-COMP and logRASM benchmarks.
 
 # Tests
 
-`tests/test_specifications.py` compares both finite-horizon solvers against plain reference implementations of one Bellman step, on a small 2D model. The SVMDP reference enumerates every successor box and cell; the IMDP reference solves a linear program per state-action pair. The tests also check monotonicity in the horizon, convergence to the unbounded-horizon solvers, the Monte Carlo rates against the bounds, and the specification checks. They need `pytest`:
+- `tests/test_specifications.py` compares both finite-horizon solvers against plain reference implementations of one Bellman step, on a small 2D model. The SVMDP reference enumerates every successor box and cell; the IMDP reference solves a linear program per state-action pair. The tests also check monotonicity in the horizon, convergence to the unbounded-horizon solvers, the Monte Carlo rates against the bounds, the specification checks, and that an SVMDP synthesis stopped by `--dp_timeout` still gives sound bounds.
+- `tests/test_initial_states.py`: initial states `x0` (a point, a box, or a union of boxes): the initial cells, the benchmark check, the start states of the Monte Carlo simulations and of the RL rollouts, the stopping check of the SVMDP synthesis over several initial states, and the `x0` boxes of the Q4 benchmarks.
+- `tests/test_rrt.py`: the tube around an RRT path against a brute-force computation, and the planner on a small double integrator.
+- `tests/test_archcomp_benchmarks.py`, `tests/test_lograsm_benchmarks.py`: checks of these benchmarks that need no abstraction (they build, have a valid specification and initial states, and their successor bounds contain sampled successors).
+
+The tests need `pytest`; run them from the repository root:
 
 ```bash
 pip install pytest
