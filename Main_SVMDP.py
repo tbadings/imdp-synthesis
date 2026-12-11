@@ -208,8 +208,6 @@ if __name__ == '__main__':
         out_dict['optimal_value_upper'] = float(V_upper[S0].min())
         logger.info('Upper bound in initial state %s: %.6f\n', S0_name, V_upper[S0].min())
 
-    print(V[S0].min())
-
     # %% Extract policy inputs (one row per time step for a finite horizon)
 
     if not args.load_checkpoint:

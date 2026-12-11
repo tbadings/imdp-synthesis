@@ -13,7 +13,7 @@ is then 1. What each launcher runs (benchmarks, algorithms, seeds) is set in the
 in ICLR_Q1.py.
 
 Run with, for example:
-python experiments/ICLR_all.py > ICLR_all.log 2>&1
+PYTHONUNBUFFERED=1 python experiments/ICLR_all.py 2>&1 | tee ICLR_all.log
 """
 
 import argparse
